@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2 class="mb-3">Edit Draft {{ order.order_number }}</h2>
+
+<form method="post">
+  {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+
+  <div class="mb-3">
+    <label class="form-label">Customer</label>
+    <select name="customer_id" class="form-select" required>
+      {% for c in customers %}
+        <option value="{{ c.id }}" {% if c.id == order.customer_id %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-4">
+      <label class="form-label">Product (optional)</label>
+      <select name="product_id" class="form-select">
+        <option value="">Custom item</option>
+        {% for p in products %}
+          <option value="{{ p.id }}" {% if first_item and first_item.product_id == p.id %}selected{% endif %}>
+            {{ p.product_code }} - {{ p.name }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Code (if custom)</label>
+      <input type="text" name="product_code" class="form-control"
+             value="{{ first_item.product_code_snapshot if first_item else 'CUSTOM' }}">
+    </div>
+    <div class="col-md-5">
+      <label class="form-label">Name (if custom)</label>
+      <input type="text" name="product_name" class="form-control"
+             value="{{ first_item.product_name_snapshot if first_item else 'Line Item' }}">
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-4">
+      <label class="form-label">Quantity</label>
+      <input type="number" step="0.01" min="0.01" name="quantity" class="form-control"
+             value="{{ first_item.quantity if first_item else '' }}" required>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label">Unit Price (optional if product selected)</label>
+      <input type="number" step="0.01" min="0" name="unit_price" class="form-control"
+             value="{{ first_item.unit_price_snapshot if first_item else '' }}">
+    </div>
+    <div class="col-md-4">
+      <label class="form-label">Currency</label>
+      <input type="text" name="currency" class="form-control" value="{{ order.currency or 'USD' }}">
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-6">
+      <label class="form-label">Customer Reference</label>
+      <input type="text" name="customer_reference" class="form-control"
+             value="{{ order.customer_reference or '' }}">
+    </div>
+    <div class="col-md-6">
+      <label class="form-label">Requested Delivery Date</label>
+      <input type="date" name="requested_delivery_date" class="form-control"
+             value="{{ order.requested_delivery_date or '' }}">
+    </div>
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label">Notes</label>
+    <textarea name="notes" class="form-control" rows="2">{{ order.notes or '' }}</textarea>
+  </div>
+
+  <button type="submit" class="btn btn-primary">Save Draft Changes</button>
+  <a class="btn btn-link" href="{{ url_for('orders.detail', order_id=order.id) }}">Cancel</a>
+</form>
+{% endblock %}

@@ -113,3 +113,65 @@ def submit(order_id: int):
         flash(str(exc), "danger")
 
     return redirect(url_for("orders.detail", order_id=order.id))        
+
+@orders_bp.route("/<int:order_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_draft(order_id: int):
+    order = db.session.get(Order, order_id)
+    if not order:
+        flash("Order not found.", "warning")
+        return redirect(url_for("orders.index"))
+
+    is_privileged = AuthorizationService.has_role(current_user.id, "ADMIN", "LEAD")
+    if not is_privileged and order.created_by_user_id != current_user.id:
+        flash("You do not have permission to edit this order.", "danger")
+        return redirect(url_for("orders.detail", order_id=order.id))
+
+    if order.status != "DRAFT":
+        flash("Only DRAFT orders can be edited.", "warning")
+        return redirect(url_for("orders.detail", order_id=order.id))
+
+    customers = Customer.query.filter_by(is_active=True).order_by(Customer.name).all()
+    products = Product.query.filter_by(is_active=True).order_by(Product.name).all()
+
+    if request.method == "POST":
+        try:
+            customer_id = int(request.form["customer_id"])
+            product_id_raw = request.form.get("product_id") or ""
+            quantity = Decimal((request.form.get("quantity") or "").strip())
+            unit_price_raw = (request.form.get("unit_price") or "").strip()
+
+            item = {
+                "product_id": int(product_id_raw) if product_id_raw else None,
+                "product_code": (request.form.get("product_code") or "CUSTOM").strip(),
+                "product_name": (request.form.get("product_name") or "Line Item").strip(),
+                "quantity": quantity,
+            }
+            if unit_price_raw:
+                item["unit_price"] = Decimal(unit_price_raw)
+
+            OrderService.update_draft_order(
+                order_id=order.id,
+                actor_user_id=current_user.id,
+                customer_id=customer_id,
+                items=[item],
+                customer_reference=request.form.get("customer_reference"),
+                requested_delivery_date=request.form.get("requested_delivery_date"),
+                notes=request.form.get("notes"),
+                currency=request.form.get("currency") or order.currency or "USD",
+                request_id=request.headers.get("X-Request-ID"),
+                ip_address=request.remote_addr,
+            )
+            flash(f"Draft order {order.order_number} updated.", "success")
+            return redirect(url_for("orders.detail", order_id=order.id))
+        except (KeyError, ValueError, InvalidOperation) as exc:
+            flash(str(exc), "danger")
+
+    first_item = order.items[0] if order.items else None
+    return render_template(
+        "orders/edit_draft.html",
+        order=order,
+        first_item=first_item,
+        customers=customers,
+        products=products,
+    )

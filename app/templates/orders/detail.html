@@ -11,10 +11,13 @@
 {% if order.notes %}<p><strong>Notes:</strong> {{ order.notes }}</p>{% endif %}
 
 {% if order.status == "DRAFT" %}
-  <form method="post" action="{{ url_for('orders.submit', order_id=order.id) }}" class="mb-4">
-    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
-    <button type="submit" class="btn btn-success">Submit for Approval</button>
-  </form>
+  <div class="d-flex gap-2 mb-4">
+    <a class="btn btn-outline-primary" href="{{ url_for('orders.edit_draft', order_id=order.id) }}">Edit Draft</a>
+    <form method="post" action="{{ url_for('orders.submit', order_id=order.id) }}">
+      {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+      <button type="submit" class="btn btn-success">Submit for Approval</button>
+    </form>
+  </div>
 {% endif %}
 
 <h4>Line Items</h4>
