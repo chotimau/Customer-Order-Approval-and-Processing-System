@@ -1,32 +1,88 @@
 from decimal import Decimal, InvalidOperation
+
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import or_
 
 from ..extensions import db
 from ..models import Customer, Order, Product
+from ..models.order import ORDER_STATUSES
 from ..services.authorization_service import AuthorizationService
 from ..services.order_service import OrderService
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/orders")
 
 
-@orders_bp.route("/")
+def _parse_items_from_form() -> list[dict]:
+    product_ids = request.form.getlist("product_id")
+    quantities = request.form.getlist("quantity")
+    if len(product_ids) != len(quantities):
+        raise ValueError("Invalid item rows submitted.")
+
+    items: list[dict] = []
+    for index, (product_raw, quantity_raw) in enumerate(zip(product_ids, quantities), start=1):
+        product_raw = (product_raw or "").strip()
+        quantity_raw = (quantity_raw or "").strip()
+        if not product_raw and not quantity_raw:
+            continue
+        if not product_raw:
+            raise ValueError(f"Line {index}: select an active catalogue product.")
+        if not quantity_raw:
+            raise ValueError(f"Line {index}: enter a quantity.")
+        try:
+            product_id = int(product_raw)
+            quantity = Decimal(quantity_raw)
+        except (TypeError, ValueError, InvalidOperation) as exc:
+            raise ValueError(f"Line {index}: product or quantity is invalid.") from exc
+        items.append({"product_id": product_id, "quantity": quantity})
+
+    if not items:
+        raise ValueError("Order must contain at least one line item.")
+    return items
+
+
+def _active_catalogue():
+    customers = Customer.query.filter_by(is_active=True).order_by(Customer.name).all()
+    products = Product.query.filter_by(is_active=True).order_by(Product.name).all()
+    return customers, products
+
+
+@orders_bp.get("")
 @login_required
 def index():
     status = (request.args.get("status") or "").strip().upper()
+    search = (request.args.get("q") or "").strip()
+
     query = Order.query.order_by(Order.id.desc())
+    query = AuthorizationService.apply_order_visibility(query, current_user.id)
 
     if status:
-        query = query.filter(Order.status == status)
+        if status not in ORDER_STATUSES:
+            flash("Unknown status filter was ignored.", "warning")
+            status = ""
+        else:
+            query = query.filter(Order.status == status)
 
-    if not AuthorizationService.has_role(current_user.id, "ADMIN", "LEAD"):
-        query = query.filter(Order.created_by_user_id == current_user.id)
+    if search:
+        pattern = f"%{search}%"
+        query = query.filter(
+            or_(
+                Order.order_number.ilike(pattern),
+                Order.customer.has(Customer.name.ilike(pattern)),
+            )
+        )
 
     orders = query.all()
-    return render_template("orders/list.html", orders=orders, status=status)
+    return render_template(
+        "orders/list.html",
+        orders=orders,
+        status=status,
+        search=search,
+        statuses=ORDER_STATUSES,
+    )
 
 
-@orders_bp.route("/<int:order_id>")
+@orders_bp.get("/<int:order_id>")
 @login_required
 def detail(order_id: int):
     order = db.session.get(Order, order_id)
@@ -34,8 +90,7 @@ def detail(order_id: int):
         flash("Order not found.", "warning")
         return redirect(url_for("orders.index"))
 
-    is_privileged = AuthorizationService.has_role(current_user.id, "ADMIN", "LEAD")
-    if not is_privileged and order.created_by_user_id != current_user.id:
+    if not AuthorizationService.can_view_order(current_user.id, order.id):
         flash("You do not have permission to view this order.", "danger")
         return redirect(url_for("orders.index"))
 
@@ -45,30 +100,20 @@ def detail(order_id: int):
 @orders_bp.route("/new", methods=["GET", "POST"])
 @login_required
 def create_draft():
-    customers = Customer.query.filter_by(is_active=True).order_by(Customer.name).all()
-    products = Product.query.filter_by(is_active=True).order_by(Product.name).all()
+    if not AuthorizationService.can_create_order(current_user.id):
+        flash("Only employees can create orders.", "danger")
+        return redirect(url_for("dashboard.index"))
+
+    customers, products = _active_catalogue()
 
     if request.method == "POST":
         try:
-            customer_id = int(request.form["customer_id"])
-            product_id_raw = request.form.get("product_id") or ""
-            quantity_raw = (request.form.get("quantity") or "").strip()
-            unit_price_raw = (request.form.get("unit_price") or "").strip()
-
-            quantity = Decimal(quantity_raw)
-            item = {
-                "product_id": int(product_id_raw) if product_id_raw else None,
-                "product_code": (request.form.get("product_code") or "CUSTOM").strip(),
-                "product_name": (request.form.get("product_name") or "Line Item").strip(),
-                "quantity": quantity,
-            }
-            if unit_price_raw:
-                item["unit_price"] = Decimal(unit_price_raw)
-
+            customer_id = int(request.form.get("customer_id") or "")
+            items = _parse_items_from_form()
             order = OrderService.create_draft_order(
                 customer_id=customer_id,
                 created_by_user_id=current_user.id,
-                items=[item],
+                items=items,
                 customer_reference=request.form.get("customer_reference"),
                 requested_delivery_date=request.form.get("requested_delivery_date"),
                 notes=request.form.get("notes"),
@@ -76,10 +121,11 @@ def create_draft():
                 request_id=request.headers.get("X-Request-ID"),
                 ip_address=request.remote_addr,
             )
+        except (KeyError, ValueError, InvalidOperation) as exc:
+            flash(str(exc) or "Invalid order data.", "danger")
+        else:
             flash(f"Draft order {order.order_number} created.", "success")
             return redirect(url_for("orders.detail", order_id=order.id))
-        except (KeyError, ValueError, InvalidOperation) as exc:
-            flash(str(exc), "danger")
 
     return render_template(
         "orders/create.html",
@@ -88,7 +134,7 @@ def create_draft():
     )
 
 
-@orders_bp.route("/<int:order_id>/submit", methods=["POST"])
+@orders_bp.post("/<int:order_id>/submit")
 @login_required
 def submit(order_id: int):
     order = db.session.get(Order, order_id)
@@ -96,9 +142,11 @@ def submit(order_id: int):
         flash("Order not found.", "warning")
         return redirect(url_for("orders.index"))
 
-    is_privileged = AuthorizationService.has_role(current_user.id, "ADMIN", "LEAD")
-    if not is_privileged and order.created_by_user_id != current_user.id:
-        flash("You do not have permission to submit this order.", "danger")
+    if (
+        not AuthorizationService.can_create_order(current_user.id)
+        or order.created_by_user_id != current_user.id
+    ):
+        flash("Only the employee who created this draft can submit it.", "danger")
         return redirect(url_for("orders.detail", order_id=order.id))
 
     try:
@@ -112,7 +160,8 @@ def submit(order_id: int):
     except ValueError as exc:
         flash(str(exc), "danger")
 
-    return redirect(url_for("orders.detail", order_id=order.id))        
+    return redirect(url_for("orders.detail", order_id=order.id))
+
 
 @orders_bp.route("/<int:order_id>/edit", methods=["GET", "POST"])
 @login_required
@@ -122,39 +171,28 @@ def edit_draft(order_id: int):
         flash("Order not found.", "warning")
         return redirect(url_for("orders.index"))
 
-    is_privileged = AuthorizationService.has_role(current_user.id, "ADMIN", "LEAD")
-    if not is_privileged and order.created_by_user_id != current_user.id:
-        flash("You do not have permission to edit this order.", "danger")
+    if (
+        not AuthorizationService.can_create_order(current_user.id)
+        or order.created_by_user_id != current_user.id
+    ):
+        flash("Only the employee who created this draft can edit it.", "danger")
         return redirect(url_for("orders.detail", order_id=order.id))
 
     if order.status != "DRAFT":
         flash("Only DRAFT orders can be edited.", "warning")
         return redirect(url_for("orders.detail", order_id=order.id))
 
-    customers = Customer.query.filter_by(is_active=True).order_by(Customer.name).all()
-    products = Product.query.filter_by(is_active=True).order_by(Product.name).all()
+    customers, products = _active_catalogue()
 
     if request.method == "POST":
         try:
-            customer_id = int(request.form["customer_id"])
-            product_id_raw = request.form.get("product_id") or ""
-            quantity = Decimal((request.form.get("quantity") or "").strip())
-            unit_price_raw = (request.form.get("unit_price") or "").strip()
-
-            item = {
-                "product_id": int(product_id_raw) if product_id_raw else None,
-                "product_code": (request.form.get("product_code") or "CUSTOM").strip(),
-                "product_name": (request.form.get("product_name") or "Line Item").strip(),
-                "quantity": quantity,
-            }
-            if unit_price_raw:
-                item["unit_price"] = Decimal(unit_price_raw)
-
+            customer_id = int(request.form.get("customer_id") or "")
+            items = _parse_items_from_form()
             OrderService.update_draft_order(
                 order_id=order.id,
                 actor_user_id=current_user.id,
                 customer_id=customer_id,
-                items=[item],
+                items=items,
                 customer_reference=request.form.get("customer_reference"),
                 requested_delivery_date=request.form.get("requested_delivery_date"),
                 notes=request.form.get("notes"),
@@ -162,16 +200,16 @@ def edit_draft(order_id: int):
                 request_id=request.headers.get("X-Request-ID"),
                 ip_address=request.remote_addr,
             )
+        except (KeyError, ValueError, InvalidOperation) as exc:
+            flash(str(exc) or "Invalid order data.", "danger")
+        else:
             flash(f"Draft order {order.order_number} updated.", "success")
             return redirect(url_for("orders.detail", order_id=order.id))
-        except (KeyError, ValueError, InvalidOperation) as exc:
-            flash(str(exc), "danger")
 
-    first_item = order.items[0] if order.items else None
     return render_template(
         "orders/edit_draft.html",
         order=order,
-        first_item=first_item,
+        items=order.items,
         customers=customers,
         products=products,
     )

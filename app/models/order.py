@@ -1,8 +1,29 @@
 from ..extensions import db
 
+ORDER_STATUSES = (
+    "DRAFT",
+    "PENDING_FIRST_APPROVAL",
+    "PENDING_PACKAGING_APPROVAL",
+    "READY_FOR_FULFILMENT",
+    "PACKING",
+    "PACKED",
+    "SHIPPED",
+    "REJECTED",
+    "CANCELLED",
+)
+
 
 class Order(db.Model):
     __tablename__ = "orders"
+    __table_args__ = (
+        db.CheckConstraint(
+            "status IN ('DRAFT', 'PENDING_FIRST_APPROVAL', 'PENDING_PACKAGING_APPROVAL', "
+            "'READY_FOR_FULFILMENT', 'PACKING', 'PACKED', 'SHIPPED', 'REJECTED', 'CANCELLED')",
+            name="ck_orders_status",
+        ),
+        db.Index("idx_orders_status", "status"),
+        db.Index("idx_orders_customer", "customer_id"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     order_number = db.Column(db.Text, nullable=False, unique=True)
@@ -20,4 +41,17 @@ class Order(db.Model):
     created_at = db.Column(db.Text, nullable=False, server_default=db.func.current_timestamp())
     updated_at = db.Column(db.Text, nullable=False, server_default=db.func.current_timestamp())
 
-    items = db.relationship("OrderItem", backref="order", lazy=True)
+    customer = db.relationship("Customer", lazy=True)
+    created_by = db.relationship("User", lazy=True)
+    items = db.relationship(
+        "OrderItem",
+        back_populates="order",
+        lazy=True,
+        cascade="all, delete-orphan",
+    )
+    stages = db.relationship(
+        "ApprovalStage",
+        back_populates="order",
+        lazy=True,
+        order_by="ApprovalStage.sequence_number",
+    )

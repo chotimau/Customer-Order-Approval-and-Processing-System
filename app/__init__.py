@@ -9,7 +9,8 @@ from .models import User
 from .routes.auth import auth_bp
 from .routes.dashboard import dashboard_bp
 from .routes.orders import orders_bp
-app.register_blueprint(orders_bp)
+from .services.authorization_service import AuthorizationService
+
 
 @login_manager.user_loader
 def load_user(user_id: str) -> User | None:
@@ -36,6 +37,15 @@ def create_app(config_class=Config) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(orders_bp)
+
+    @app.context_processor
+    def inject_helpers():
+        def user_has_role(*roles: str) -> bool:
+            if not current_user.is_authenticated:
+                return False
+            return AuthorizationService.has_role(current_user.id, *roles)
+
+        return {"user_has_role": user_has_role}
 
     @app.get("/")
     def index():

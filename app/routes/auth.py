@@ -1,4 +1,5 @@
 from urllib.parse import urlparse
+
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from flask_wtf import FlaskForm
@@ -21,6 +22,7 @@ class LoginForm(FlaskForm):
     )
     submit = SubmitField("Sign in")
 
+
 auth_bp = Blueprint("auth", __name__)
 
 
@@ -32,22 +34,22 @@ def _is_safe_redirect(target: str | None) -> bool:
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
-
-@auth_bp.route("/login", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
         return redirect(url_for("dashboard.index"))
 
     form = LoginForm()
 
-    if request.method == "POST" and not form.validate_on_submit():
-        flash(f"Form validation failed: {form.errors}", "warning")
-        return render_template("auth/login.html", form=form), 400
+    if request.method == "POST":
+        if not form.validate_on_submit():
+            for field_errors in form.errors.values():
+                for error in field_errors:
+                    flash(error, "warning")
+            return render_template("auth/login.html", form=form), 400
 
-    if form.validate_on_submit():
         user = authenticate_user(form.email.data, form.password.data)
         if not user:
-            flash("Invalid email or inactive account.", "danger")
+            flash("Invalid email or password.", "danger")
             return render_template("auth/login.html", form=form), 401
 
         login_user(user)
@@ -58,37 +60,7 @@ def login():
                 entity_type="user",
                 entity_id=str(user.id),
                 channel="PORTAL",
-                ip_address=request.remote_addr,
-            )
-        )
-        db.session.commit()
-
-        next_url = request.args.get("next")
-        if _is_safe_redirect(next_url):
-            return redirect(next_url)
-        return redirect(url_for("dashboard.index"))
-
-    return render_template("auth/login.html", form=form)
-
-    if request.method == "POST" and not form.validate_on_submit():
-        flash(f"Form validation failed: {form.errors}", "warning")
-        return render_template("auth/login.html", form=form), 400
-
-    form = LoginForm()
-    if form.validate_on_submit():
-        user = authenticate_user(form.email.data, form.password.data)
-        if not user:
-            flash("Invalid email or inactive account.", "danger")
-            return render_template("auth/login.html", form=form), 401
-
-        login_user(user)
-        db.session.add(
-            AuditLog(
-                actor_user_id=user.id,
-                action="LOGIN_SUCCESS",
-                entity_type="user",
-                entity_id=str(user.id),
-                channel="PORTAL",
+                request_id=request.headers.get("X-Request-ID"),
                 ip_address=request.remote_addr,
             )
         )
@@ -114,6 +86,7 @@ def logout():
             entity_type="user",
             entity_id=str(user_id),
             channel="PORTAL",
+            request_id=request.headers.get("X-Request-ID"),
             ip_address=request.remote_addr,
         )
     )

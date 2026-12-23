@@ -1,20 +1,68 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Dashboard</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">Dashboard</h1>
+  <div class="d-flex gap-2">
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('orders.index') }}">View Orders</a>
+    {% if user_has_role("EMPLOYEE") %}
+      <a class="btn btn-primary btn-sm" href="{{ url_for('orders.create_draft') }}">Create New Order</a>
+    {% endif %}
+  </div>
+</div>
 <p class="text-muted">Signed in as <strong>{{ current_user.email }}</strong>.</p>
-<div class="card">
+
+<div class="card mb-4">
   <div class="card-header">Assigned Roles &amp; Scopes</div>
   <ul class="list-group list-group-flush">
     {% for item in assignments %}
       <li class="list-group-item">
         <strong>{{ item.role }}</strong>
-        {% if item.department %} — Dept: {{ item.department }}{% endif %}
+        {% if item.department_code %} — Dept: {{ item.department_code }}{% endif %}
         {% if item.approval_scope %} — Scope: {{ item.approval_scope }}{% endif %}
       </li>
     {% else %}
       <li class="list-group-item text-muted">No active role assignments.</li>
     {% endfor %}
   </ul>
+</div>
+
+<div class="card">
+  <div class="card-header">Your Recent Orders</div>
+  <div class="table-responsive">
+    <table class="table table-striped mb-0">
+      <thead>
+        <tr>
+          <th>Order #</th>
+          <th>Customer</th>
+          <th>Status</th>
+          <th>Rejection reason</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for order in recent_orders %}
+          <tr>
+            <td><a href="{{ url_for('orders.detail', order_id=order.id) }}">{{ order.order_number }}</a></td>
+            <td>{{ order.customer.name if order.customer else "—" }}</td>
+            <td>{{ order.status }}</td>
+            <td>
+              {% if order.status == "REJECTED" %}
+                {% set rejected = order.stages | selectattr("status", "equalto", "REJECTED") | list | first %}
+                {% if rejected and rejected.decisions %}
+                  {{ rejected.decisions[-1].reason or "No reason given." }}
+                {% else %}
+                  —
+                {% endif %}
+              {% else %}
+                —
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="text-muted">No orders created yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}

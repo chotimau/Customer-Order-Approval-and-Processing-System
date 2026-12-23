@@ -1,50 +1,103 @@
 {% extends "base.html" %}
-
+{% block title %}Order {{ order.order_number }}{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h2>Order {{ order.order_number }}</h2>
-  <a class="btn btn-outline-secondary" href="{{ url_for('orders.index') }}">Back to Orders</a>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h2 class="h4 mb-0">Order {{ order.order_number }}</h2>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('orders.index') }}">Back to Orders</a>
 </div>
 
-<p><strong>Status:</strong> {{ order.status }} | <strong>Version:</strong> {{ order.version }}</p>
-{% if order.customer_reference %}<p><strong>Reference:</strong> {{ order.customer_reference }}</p>{% endif %}
-{% if order.notes %}<p><strong>Notes:</strong> {{ order.notes }}</p>{% endif %}
+<div class="card mb-4">
+  <div class="card-body">
+    <p class="mb-1"><strong>Status:</strong> {{ order.status }} | <strong>Version:</strong> {{ order.version }}</p>
+    <p class="mb-1"><strong>Customer:</strong> {{ order.customer.name if order.customer else "—" }}{% if order.customer and order.customer.customer_code %} ({{ order.customer.customer_code }}){% endif %}</p>
+    <p class="mb-1"><strong>Entered by:</strong> {{ order.created_by.full_name if order.created_by else "—" }}</p>
+    {% if order.submitted_at %}<p class="mb-1"><strong>Submitted at:</strong> {{ order.submitted_at }}</p>{% endif %}
+    {% if order.requested_delivery_date %}<p class="mb-1"><strong>Requested delivery date:</strong> {{ order.requested_delivery_date }}</p>{% endif %}
+    {% if order.customer_reference %}<p class="mb-1"><strong>Reference:</strong> {{ order.customer_reference }}</p>{% endif %}
+    {% if order.notes %}<p class="mb-0"><strong>Notes:</strong> {{ order.notes }}</p>{% endif %}
+  </div>
+</div>
 
-{% if order.status == "DRAFT" %}
-  <div class="d-flex gap-2 mb-4">
+{% if order.status == "DRAFT" and current_user.id == order.created_by_user_id and user_has_role("EMPLOYEE") %}
+  <div class="d-flex flex-wrap gap-2 mb-4">
     <a class="btn btn-outline-primary" href="{{ url_for('orders.edit_draft', order_id=order.id) }}">Edit Draft</a>
-    <form method="post" action="{{ url_for('orders.submit', order_id=order.id) }}">
-      {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+    <form method="post" action="{{ url_for('orders.submit', order_id=order.id) }}" class="m-0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="btn btn-success">Submit for Approval</button>
     </form>
   </div>
 {% endif %}
 
-<h4>Line Items</h4>
-<table class="table table-bordered">
-  <thead>
-    <tr>
-      <th>Code</th>
-      <th>Item</th>
-      <th>Qty</th>
-      <th>Unit</th>
-      <th>Unit Price</th>
-      <th>Line Total</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for item in order.items %}
+<h3 class="h5">Line Items</h3>
+<div class="table-responsive">
+  <table class="table table-bordered align-middle">
+    <thead>
       <tr>
-        <td>{{ item.product_code_snapshot }}</td>
-        <td>{{ item.product_name_snapshot }}</td>
-        <td>{{ item.quantity }}</td>
-        <td>{{ item.unit_of_measure_snapshot }}</td>
-        <td>{{ item.unit_price_snapshot }}</td>
-        <td>{{ item.line_total }}</td>
+        <th>Code</th>
+        <th>Item</th>
+        <th>Qty</th>
+        <th>Unit</th>
+        <th>Unit Price</th>
+        <th>Line Total</th>
       </tr>
-    {% endfor %}
-  </tbody>
-</table>
+    </thead>
+    <tbody>
+      {% for item in order.items %}
+        <tr>
+          <td>{{ item.product_code_snapshot }}</td>
+          <td>{{ item.product_name_snapshot }}</td>
+          <td>{{ item.quantity }}</td>
+          <td>{{ item.unit_of_measure_snapshot }}</td>
+          <td>{% if item.unit_price_snapshot is not none %}{{ order.currency }} {{ item.unit_price_snapshot }}{% else %}—{% endif %}</td>
+          <td>{% if item.line_total is not none %}{{ order.currency }} {{ item.line_total }}{% else %}—{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="text-muted">No line items.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
 
-<p class="text-end"><strong>Total:</strong> {{ order.currency }} {{ order.total_amount }}</p>
+<p class="text-end">
+  {% if order.total_amount is not none %}
+    <strong>Total:</strong> {{ order.currency }} {{ order.total_amount }}
+  {% else %}
+    <span class="text-muted">Total not calculated (no pricing set).</span>
+  {% endif %}
+</p>
+
+<h3 class="h5">Approval Stages</h3>
+{% if order.stages %}
+  {% for stage in order.stages %}
+    <div class="card mb-2">
+      <div class="card-body">
+        <h4 class="h6 card-title mb-2">
+          {{ stage.sequence_number }}. {{ stage.stage_code }}
+          <span class="badge text-bg-secondary">{{ stage.status }}</span>
+        </h4>
+        <p class="mb-1"><strong>Department:</strong> {{ stage.department.name if stage.department else stage.department_id }}</p>
+        <p class="mb-1"><strong>Assigned approvers:</strong>
+          {% set active_assignments = stage.assignments | selectattr("assignment_status", "equalto", "ACTIVE") | list %}
+          {% for assignment in active_assignments %}
+            {{ assignment.approver.full_name if assignment.approver else assignment.approver_user_id }}{% if not loop.last %}, {% endif %}
+          {% else %}
+            —
+          {% endfor %}
+        </p>
+        {% if stage.decided_at %}<p class="mb-1"><strong>Decided at:</strong> {{ stage.decided_at }}</p>{% endif %}
+        {% for decision in stage.decisions %}
+          <p class="mb-1">
+            <strong>Decision:</strong> {{ decision.action }}
+            by {{ decision.actor.full_name if decision.actor else "System" }}
+            via {{ decision.channel }}
+            at {{ decision.decided_at }}
+            {% if decision.reason %} — <strong>Reason:</strong> {{ decision.reason }}{% endif %}
+          </p>
+        {% endfor %}
+      </div>
+    </div>
+  {% endfor %}
+{% else %}
+  <p class="text-muted">No approval stages yet.</p>
+{% endif %}
 {% endblock %}

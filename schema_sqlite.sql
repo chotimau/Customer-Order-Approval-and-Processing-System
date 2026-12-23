@@ -51,7 +51,7 @@ CREATE TABLE products (
     name TEXT NOT NULL,
     description TEXT,
     unit_of_measure TEXT NOT NULL,
-    default_unit_price NUMERIC(12, 2),
+    default_unit_price NUMERIC(12, 2) CHECK (default_unit_price IS NULL OR default_unit_price >= 0),
     currency TEXT,
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -145,7 +145,8 @@ CREATE TABLE approval_decisions (
     channel TEXT NOT NULL CHECK (channel IN ('EMAIL_LINK', 'PORTAL')),
     decided_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     order_version INTEGER NOT NULL,
-    token_id INTEGER REFERENCES approval_tokens(id)
+    token_id INTEGER REFERENCES approval_tokens(id),
+    UNIQUE (approval_stage_id)
 );
 
 CREATE TABLE email_outbox (
