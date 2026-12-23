@@ -23,7 +23,7 @@ def index():
         query = query.filter(Order.created_by_user_id == current_user.id)
 
     orders = query.all()
-    return render_template("orders/index.html", orders=orders, status=status)
+    return render_template("orders/list.html", orders=orders, status=status)
 
 
 @orders_bp.route("/<int:order_id>")
@@ -112,4 +112,4 @@ def submit(order_id: int):
     except ValueError as exc:
         flash(str(exc), "danger")
 
-    return redirect(url_for("orders.detail", order_id=order.id))
+    return redirect(url_for("orders.detail", order_id=order.id))        

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2>Order {{ order.order_number }}</h2>
+  <a class="btn btn-outline-secondary" href="{{ url_for('orders.index') }}">Back to Orders</a>
+</div>
+
+<p><strong>Status:</strong> {{ order.status }} | <strong>Version:</strong> {{ order.version }}</p>
+{% if order.customer_reference %}<p><strong>Reference:</strong> {{ order.customer_reference }}</p>{% endif %}
+{% if order.notes %}<p><strong>Notes:</strong> {{ order.notes }}</p>{% endif %}
+
+{% if order.status == "DRAFT" %}
+  <form method="post" action="{{ url_for('orders.submit', order_id=order.id) }}" class="mb-4">
+    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+    <button type="submit" class="btn btn-success">Submit for Approval</button>
+  </form>
+{% endif %}
+
+<h4>Line Items</h4>
+<table class="table table-bordered">
+  <thead>
+    <tr>
+      <th>Code</th>
+      <th>Item</th>
+      <th>Qty</th>
+      <th>Unit</th>
+      <th>Unit Price</th>
+      <th>Line Total</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in order.items %}
+      <tr>
+        <td>{{ item.product_code_snapshot }}</td>
+        <td>{{ item.product_name_snapshot }}</td>
+        <td>{{ item.quantity }}</td>
+        <td>{{ item.unit_of_measure_snapshot }}</td>
+        <td>{{ item.unit_price_snapshot }}</td>
+        <td>{{ item.line_total }}</td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<p class="text-end"><strong>Total:</strong> {{ order.currency }} {{ order.total_amount }}</p>
+{% endblock %}

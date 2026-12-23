@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2>Orders</h2>
+  <a class="btn btn-primary" href="{{ url_for('orders.create_draft') }}">New Draft Order</a>
+</div>
+
+<form method="get" class="row g-2 mb-3">
+  <div class="col-auto">
+    <select name="status" class="form-select">
+      <option value="">All statuses</option>
+      {% for s in ["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED"] %}
+        <option value="{{ s }}" {% if status == s %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <button type="submit" class="btn btn-outline-secondary">Filter</button>
+  </div>
+</form>
+
+<table class="table table-striped">
+  <thead>
+    <tr>
+      <th>Order #</th>
+      <th>Status</th>
+      <th>Subtotal</th>
+      <th>Total</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for order in orders %}
+      <tr>
+        <td>{{ order.order_number }}</td>
+        <td>{{ order.status }}</td>
+        <td>{{ order.currency }} {{ order.subtotal }}</td>
+        <td>{{ order.currency }} {{ order.total_amount }}</td>
+        <td><a href="{{ url_for('orders.detail', order_id=order.id) }}">View</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5">No orders found.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
