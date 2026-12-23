@@ -1,11 +1,25 @@
 from urllib.parse import urlparse
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
+from flask_wtf import FlaskForm
+from wtforms import PasswordField, StringField, SubmitField
+from wtforms.validators import DataRequired, Length
 
 from ..extensions import db
 from ..models import AuditLog
 from ..services.authentication_service import authenticate_user
-from .forms import LoginForm
+
+
+class LoginForm(FlaskForm):
+    email = StringField(
+        "Email",
+        validators=[DataRequired(), Length(max=255)],
+    )
+    password = PasswordField(
+        "Password",
+        validators=[DataRequired(), Length(min=1, max=255)],
+    )
+    submit = SubmitField("Sign in")
 
 auth_bp = Blueprint("auth", __name__)
 
