@@ -892,6 +892,7 @@ customer_order_system/
 │   │   ├── order_service.py      # order creation, validation, totals, submission
 │   │   ├── workflow_service.py   # allowed state transitions
 │   │   ├── approval_service.py   # shared transactional approve/reject logic
+|   |   ├── authentication_service.py   #helper module holding the login-side database/crypto logic
 │   │   ├── authorization_service.py
 │   │   ├── token_service.py      # token creation, hash, verify, expiry/revoke
 │   │   ├── notification_service.py

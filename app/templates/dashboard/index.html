@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Dashboard</h1>
+<p class="text-muted">Signed in as <strong>{{ current_user.email }}</strong>.</p>
+<div class="card">
+  <div class="card-header">Assigned Roles &amp; Scopes</div>
+  <ul class="list-group list-group-flush">
+    {% for item in assignments %}
+      <li class="list-group-item">
+        <strong>{{ item.role }}</strong>
+        {% if item.department %} — Dept: {{ item.department }}{% endif %}
+        {% if item.approval_scope %} — Scope: {{ item.approval_scope }}{% endif %}
+      </li>
+    {% else %}
+      <li class="list-group-item text-muted">No active role assignments.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

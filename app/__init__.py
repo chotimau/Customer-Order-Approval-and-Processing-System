@@ -1,8 +1,24 @@
 from dotenv import load_dotenv
-from flask import Flask, jsonify
+from flask import Flask, jsonify, redirect, url_for
+from flask_login import current_user
 
+from . import models  # noqa: F401
 from .config import Config
 from .extensions import csrf, db, login_manager, migrate
+from .models import User
+from .routes.auth import auth_bp
+from .routes.dashboard import dashboard_bp
+from .routes.orders import orders_bp
+app.register_blueprint(orders_bp)
+
+@login_manager.user_loader
+def load_user(user_id: str) -> User | None:
+    if not user_id or not user_id.isdigit():
+        return None
+    user = db.session.get(User, int(user_id))
+    if user and user.is_active:
+        return user
+    return None
 
 
 def create_app(config_class=Config) -> Flask:
@@ -13,7 +29,19 @@ def create_app(config_class=Config) -> Flask:
     db.init_app(app)
     migrate.init_app(app, db)
     login_manager.init_app(app)
+    login_manager.login_view = "auth.login"
+    login_manager.login_message_category = "warning"
     csrf.init_app(app)
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(dashboard_bp)
+    app.register_blueprint(orders_bp)
+
+    @app.get("/")
+    def index():
+        if current_user.is_authenticated:
+            return redirect(url_for("dashboard.index"))
+        return redirect(url_for("auth.login"))
 
     @app.get("/health")
     def health():
