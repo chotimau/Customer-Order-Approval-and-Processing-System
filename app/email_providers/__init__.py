@@ -1,0 +1,1 @@
+"""Email provider adapters for the customer order approval system."""

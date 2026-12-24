@@ -9,6 +9,7 @@ from .models import User
 from .routes.admin import admin_bp
 from .routes.approvals import approvals_bp
 from .routes.auth import auth_bp
+from .routes.email_actions import email_actions_bp
 from .routes.dashboard import dashboard_bp
 from .routes.orders import orders_bp
 from .services.authorization_service import AuthorizationService
@@ -40,6 +41,7 @@ def create_app(config_class=Config) -> Flask:
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(orders_bp)
     app.register_blueprint(approvals_bp)
+    app.register_blueprint(email_actions_bp)
     app.register_blueprint(admin_bp)
 
     @app.context_processor

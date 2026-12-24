@@ -5,7 +5,7 @@ from flask import current_app
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
-from ..models import ApprovalDecision, ApprovalStage, AuditLog, Order
+from ..models import ApprovalDecision, ApprovalStage, ApprovalToken, AuditLog, Order
 
 ORDER_TRANSITIONS: dict[str, set[str]] = {
     "DRAFT": {"PENDING_FIRST_APPROVAL", "CANCELLED"},
@@ -157,6 +157,7 @@ class WorkflowService:
         rejection_category=None,
         rejection_explanation=None,
         channel: str = "PORTAL",
+        token_id: int | None = None,
         request_id: str | None = None,
         ip_address: str | None = None,
     ) -> ApprovalDecision:
@@ -328,6 +329,23 @@ class WorkflowService:
                     ip_address=ip_address,
                 )
             )
+
+            # Consume or invalidate approval tokens in the same transaction as
+            # the decision. Email-link decisions mark their token used; portal
+            # decisions revoke any outstanding email links for the stage.
+            try:
+                from .token_service import TokenService
+
+                if token_id is not None:
+                    token = db.session.get(ApprovalToken, int(token_id))
+                    if token is not None:
+                        token.used_at = token.used_at or TokenService._now_iso()
+                        decision.token_id = token.id
+                TokenService.revoke_tokens_for_stage(stage.id, except_token_id=token_id)
+            except Exception:
+                # Token handling must not hide a successful decision, but it
+                # should not leave a token usable. Re-raise to roll back.
+                raise
 
             db.session.commit()
             return decision

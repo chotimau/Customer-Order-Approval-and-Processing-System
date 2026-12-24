@@ -18,6 +18,8 @@ from ..models import (
     UserRoleAssignment,
 )
 from .authorization_service import AuthorizationService
+from .notification_service import NotificationService
+from .token_service import TokenService
 from .workflow_service import WorkflowService
 
 
@@ -413,6 +415,12 @@ class OrderService:
                 )
             )
 
+            raw_approval_token, approval_token = TokenService.create_token(
+                approval_stage_id=stage.id,
+                approver_user_id=approver["user_id"],
+                order_version=order.version,
+            )
+
             cls._audit(
                 actor_user_id=actor_user_id,
                 action="ORDER_SUBMITTED",
@@ -429,6 +437,21 @@ class OrderService:
                 ip_address=ip_address,
             )
             db.session.commit()
+
+            try:
+                from ..models import User
+
+                approver_user = db.session.get(User, approver["user_id"])
+                NotificationService.send_first_approval_request(
+                    order,
+                    stage,
+                    approver_user,
+                    raw_approval_token,
+                    approval_token,
+                )
+            except Exception:
+                pass
+
             return order
         except Exception:
             db.session.rollback()
