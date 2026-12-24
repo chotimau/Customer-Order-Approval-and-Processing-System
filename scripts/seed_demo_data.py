@@ -1,8 +1,7 @@
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
-
-from werkzeug.security import generate_password_hash
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -23,6 +22,7 @@ from app.models import (  # noqa: E402
     User,
     UserRoleAssignment,
 )
+from app.services.authentication_service import set_password_hash  # noqa: E402
 
 DEMO_PASSWORD = "DemoPass123!"
 
@@ -38,6 +38,11 @@ def _get_or_create(model, filters, defaults=None):
 
 
 def seed() -> None:
+    """Create or keep the fictional demo data.
+
+    The seed is additive and repeatable. Existing records are not deleted,
+    overwritten or duplicated, so it is safe to run on a populated database.
+    """
     departments = {}
     for code, name in (
         ("MANAGEMENT", "Management"),
@@ -63,18 +68,20 @@ def seed() -> None:
         ("Demo Packaging Lead", "demo.packaging@example.test"),
         ("Demo Administrator", "demo.admin@example.test"),
     ):
-        user, created = _get_or_create(
-            User,
-            {"email": email},
-            {
-                "full_name": full_name,
-                "password_hash": generate_password_hash(DEMO_PASSWORD),
-                "is_active": True,
-            },
-        )
-        if not created:
-            if user.password_hash and user.password_hash.startswith("pbkdf2_sha256$"):
-                user.password_hash = generate_password_hash(DEMO_PASSWORD)
+        user = User.query.filter_by(email=email).first()
+        if user is None:
+            user = User(
+                full_name=full_name,
+                email=email,
+                password_hash=set_password_hash(DEMO_PASSWORD),
+                is_active=True,
+            )
+            db.session.add(user)
+            db.session.flush()
+        elif not user.password_hash:
+            # Never store or reset to a plaintext password. Fill a missing
+            # hash only; an existing password is left unchanged.
+            user.password_hash = set_password_hash(DEMO_PASSWORD)
         users[email] = user
 
     assignment_specs = (
@@ -84,7 +91,7 @@ def seed() -> None:
         ("demo.admin@example.test", "ADMIN", None, None),
     )
     for email, role_name, department_code, scope in assignment_specs:
-        assignment, created = _get_or_create(
+        _get_or_create(
             UserRoleAssignment,
             {
                 "user_id": users[email].id,
@@ -94,8 +101,6 @@ def seed() -> None:
             },
             {"is_active": True},
         )
-        if not created and not assignment.is_active:
-            assignment.is_active = True
 
     customers = {}
     for code, name, contact_email, phone, address in (
@@ -129,9 +134,9 @@ def seed() -> None:
 
     products = {}
     for code, name, description, unit, price in (
-        ("PRD-A", "Product A", "Placeholder demo item A", "kg", "120.00"),
-        ("PRD-B", "Product B", "Placeholder demo item B", "drum", "450.00"),
-        ("PRD-C", "Product C", "Placeholder demo item C", "units", "25.00"),
+        ("PRD-A", "Product A", "Placeholder demo item A", "kg", Decimal("120.00")),
+        ("PRD-B", "Product B", "Placeholder demo item B", "drum", Decimal("450.00")),
+        ("PRD-C", "Product C", "Placeholder demo item C", "units", Decimal("25.00")),
     ):
         product, _ = _get_or_create(
             Product,
@@ -147,7 +152,8 @@ def seed() -> None:
         )
         products[code] = product
 
-    order, order_created = _get_or_create(
+    # Example fictional order from design section 19.2.
+    order, _ = _get_or_create(
         Order,
         {"order_number": "ORD-DEMO-0001"},
         {
@@ -158,8 +164,8 @@ def seed() -> None:
             "requested_delivery_date": "2026-12-31",
             "notes": "Seeded dummy order for local development",
             "currency": "USD",
-            "subtotal": "49000.00",
-            "total_amount": "49000.00",
+            "subtotal": Decimal("49000.00"),
+            "total_amount": Decimal("49000.00"),
             "version": 2,
             "submitted_at": "2026-12-22T09:00:00+00:00",
         },
@@ -167,9 +173,9 @@ def seed() -> None:
 
     if not order.items:
         for code, quantity, unit_price, line_total in (
-            ("PRD-A", "200", "120.00", "24000.00"),
-            ("PRD-B", "50", "450.00", "22500.00"),
-            ("PRD-C", "100", "25.00", "2500.00"),
+            ("PRD-A", Decimal("200"), Decimal("120.00"), Decimal("24000.00")),
+            ("PRD-B", Decimal("50"), Decimal("450.00"), Decimal("22500.00")),
+            ("PRD-C", Decimal("100"), Decimal("25.00"), Decimal("2500.00")),
         ):
             product = products[code]
             order.items.append(
@@ -185,7 +191,7 @@ def seed() -> None:
                 )
             )
 
-    if order_created and order.status == "PENDING_FIRST_APPROVAL" and not order.stages:
+    if order.status == "PENDING_FIRST_APPROVAL" and not order.stages:
         stage = ApprovalStage(
             order_id=order.id,
             stage_code="FIRST_APPROVAL",
@@ -210,7 +216,7 @@ def seed() -> None:
                 actor_user_id=users["demo.employee@example.test"].id,
                 action="SEED_DEMO_DATA",
                 entity_type="database",
-                entity_id="instance/customer_orders.db",
+                entity_id="demo-seed",
                 after_json=json.dumps(
                     {
                         "order_number": "ORD-DEMO-0001",

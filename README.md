@@ -44,14 +44,52 @@ Alembic migrations:
 python -m pytest -q
 ```
 
+## Demo data and catalogue (seed script)
+
+Run the seed script after the database migration:
+
+```bash
+python scripts/seed_demo_data.py
+```
+
+The script uses the configured database (`DATABASE_URL`). It creates or keeps
+fictional demo departments, roles, users, customers and products:
+
+- Departments: `MANAGEMENT`, `PACKAGING`, `OPERATIONS` (example names from the
+design document, not confirmed company names).
+- Roles: `EMPLOYEE`, `LEAD`, `ADMIN`.
+- Customers: `CUST-DEMO-01` (Example Wholesale Company) and `CUST-DEMO-02`
+(Sample Textile Mills).
+- Products: `PRD-A` (kg), `PRD-B` (drum) and `PRD-C` (units), with fictional
+prices in USD.
+- The example fictional order `ORD-DEMO-0001` from design section 19.2, with
+three items, a pending `FIRST_APPROVAL` stage and one assignment to the Demo
+Management Lead.
+
+All demo email addresses use the `.test` domain. No real employee or customer
+data is used.
+
+The seed is repeatable and additive:
+
+- Running the script again does not create duplicate departments, roles,
+  users, role assignments, customers, products, order items or approval
+  records.
+- Existing records are not deleted, reset or overwritten. Changes made through
+default admin screens, such as renamed users or deactivated assignments, stay
+  unchanged.
+- A missing password hash for a demo user is filled with a new hash. An
+existing hash is left unchanged.
+- Demo passwords are stored only as Werkzeug password hashes.
+- The local SQLite database file is not deleted or recreated.
+
 ## Demo accounts (fictional data)
 
-| Name | Email | Password | Role / scope |
-|---|---|---|---|
-| Demo Employee | demo.employee@example.test | DemoPass123! | EMPLOYEE |
-| Demo Management Lead | demo.mgmt@example.test | DemoPass123! | LEAD / FIRST_APPROVAL |
-| Demo Packaging Lead | demo.packaging@example.test | DemoPass123! | LEAD / PACKAGING_APPROVAL |
-| Demo Administrator | demo.admin@example.test | DemoPass123! | ADMIN |
+| Name | Email | Password | Role / scope | Department |
+|---|---|---|---|---|
+| Demo Employee | demo.employee@example.test | DemoPass123! | EMPLOYEE | OPERATIONS |
+| Demo Management Lead | demo.mgmt@example.test | DemoPass123! | LEAD / FIRST_APPROVAL | MANAGEMENT |
+| Demo Packaging Lead | demo.packaging@example.test | DemoPass123! | LEAD / PACKAGING_APPROVAL | PACKAGING |
+| Demo Administrator | demo.admin@example.test | DemoPass123! | ADMIN | — |
 
 ## Authentication and authorization
 
@@ -112,7 +150,8 @@ Implemented:
   authority checks
 - Admin screens for users, role assignments, departments, products, customers,
   read-only audit/email logs and safe configuration
-- Repeatable demo seed script
+- Repeatable demo seed script for fictional departments, users, role
+  assignments, customers, products and the example order
 - Draft order creation and editing with catalogue products and server-side totals
 - Draft submission: creates the first approval stage and approver assignment
 - Automated pytest tests for authentication, roles, scopes and admin authority
