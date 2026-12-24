@@ -1,8 +1,8 @@
 from functools import wraps
 
 from flask import abort
-from flask_login import current_user
-from sqlalchemy import or_, select
+from flask_login import current_user, login_required
+from sqlalchemy import false, or_, select
 
 from ..extensions import db
 from ..models import (
@@ -11,11 +11,18 @@ from ..models import (
     Department,
     Order,
     Role,
+    User,
     UserRoleAssignment,
 )
+from .workflow_service import WorkflowService
 
 
 class AuthorizationService:
+    @staticmethod
+    def is_active_user(user_id: int) -> bool:
+        user = db.session.get(User, user_id)
+        return bool(user and user.is_active)
+
     @staticmethod
     def get_assignments(user_id: int) -> list[dict]:
         rows = (
@@ -25,11 +32,13 @@ class AuthorizationService:
                 Department.code.label("department_code"),
                 UserRoleAssignment.approval_scope,
             )
+            .join(User, User.id == UserRoleAssignment.user_id)
             .join(Role, Role.id == UserRoleAssignment.role_id)
             .outerjoin(Department, Department.id == UserRoleAssignment.department_id)
             .filter(
                 UserRoleAssignment.user_id == user_id,
                 UserRoleAssignment.is_active.is_(True),
+                User.is_active.is_(True),
                 or_(
                     UserRoleAssignment.department_id.is_(None),
                     Department.is_active.is_(True),
@@ -53,6 +62,10 @@ class AuthorizationService:
         return any(a["role"].upper() in allowed for a in cls.get_assignments(user_id))
 
     @classmethod
+    def can_access_admin(cls, user_id: int) -> bool:
+        return cls.has_role(user_id, "ADMIN")
+
+    @classmethod
     def can_create_order(cls, user_id: int) -> bool:
         # Design permission matrix: Employee role is required (Lead only when
         # also granted employee permission; Admin optional, not enabled here).
@@ -60,7 +73,9 @@ class AuthorizationService:
 
     @classmethod
     def can_view_order(cls, user_id: int, order_id: int) -> bool:
-        if cls.has_role(user_id, "ADMIN"):
+        if not cls.is_active_user(user_id):
+            return False
+        if cls.can_access_admin(user_id):
             return True
         order = db.session.get(Order, order_id)
         if not order:
@@ -83,6 +98,8 @@ class AuthorizationService:
     def can_approve_stage(cls, user_id: int, *, department_id: int, stage_code: str) -> bool:
         # Administrative access is not approval authority. A lead needs an
         # active LEAD assignment for the exact department and approval scope.
+        if not cls.is_active_user(user_id) or department_id is None:
+            return False
         target_scope = (stage_code or "").upper()
         for a in cls.get_assignments(user_id):
             if a["role"].upper() != "LEAD":
@@ -94,8 +111,43 @@ class AuthorizationService:
         return False
 
     @classmethod
+    def can_decide_stage(cls, user_id: int, stage_id: int) -> bool:
+        """Return True only when the user may decide this exact pending stage.
+
+        This checks the active user, active LEAD scope, active stage assignment,
+        current order status and order version. It does not apply a decision.
+        """
+        if not cls.is_active_user(user_id):
+            return False
+        stage = db.session.get(ApprovalStage, stage_id)
+        if not stage or stage.status != "PENDING":
+            return False
+        order = db.session.get(Order, stage.order_id)
+        if not order:
+            return False
+        expected_status = WorkflowService.STAGE_PENDING_ORDER_STATUS.get(stage.stage_code)
+        if not expected_status or order.status != expected_status:
+            return False
+        if order.version != stage.order_version:
+            return False
+        assignment = ApprovalAssignment.query.filter_by(
+            approval_stage_id=stage.id,
+            approver_user_id=user_id,
+            assignment_status="ACTIVE",
+        ).first()
+        if not assignment:
+            return False
+        return cls.can_approve_stage(
+            user_id,
+            department_id=stage.department_id,
+            stage_code=stage.stage_code,
+        )
+
+    @classmethod
     def apply_order_visibility(cls, query, user_id: int):
-        if cls.has_role(user_id, "ADMIN"):
+        if not cls.is_active_user(user_id):
+            return query.filter(false())
+        if cls.can_access_admin(user_id):
             return query
         own = Order.created_by_user_id == user_id
         if cls.has_role(user_id, "LEAD"):
@@ -117,9 +169,8 @@ class AuthorizationService:
 def roles_required(*roles: str):
     def decorator(view_func):
         @wraps(view_func)
+        @login_required
         def wrapped(*args, **kwargs):
-            if not current_user.is_authenticated:
-                abort(401)
             if not AuthorizationService.has_role(current_user.id, *roles):
                 abort(403)
             return view_func(*args, **kwargs)

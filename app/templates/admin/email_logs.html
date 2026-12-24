@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Admin - Email Outbox{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">Email Outbox Log</h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('admin.index') }}">Admin Home</a>
+</div>
+<p class="text-muted small">Read-only view. Raw tokens and message payloads are not shown. The outbox worker is not implemented yet.</p>
+
+<div class="table-responsive">
+  <table class="table table-sm table-striped align-middle">
+    <thead>
+      <tr><th>ID</th><th>Event key</th><th>Recipient</th><th>Subject</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Created</th></tr>
+    </thead>
+    <tbody>
+      {% for row in outbox %}
+        <tr>
+          <td>{{ row.id }}</td>
+          <td>{{ row.event_key }}</td>
+          <td>{{ row.recipient_email }}</td>
+          <td>{{ row.subject }}</td>
+          <td>{{ row.status }}</td>
+          <td>{{ row.attempt_count }}</td>
+          <td>{{ row.last_error or "—" }}</td>
+          <td class="text-nowrap">{{ row.created_at }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="8" class="text-muted">No email outbox records found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ "New Product" if product is none else "Edit Product" }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">{{ "New Product" if product is none else "Edit Product" }}</h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('admin.products') }}">Back to Products</a>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <form method="post" action="{{ url_for('admin.create_product') if product is none else url_for('admin.edit_product', product_id=product.id) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="form-label" for="product_code">Product code</label>
+          <input class="form-control" id="product_code" name="product_code" maxlength="50" required
+                 value="{{ request.form.get('product_code', product.product_code if product else '') }}">
+        </div>
+        <div class="col-md-8">
+          <label class="form-label" for="name">Name</label>
+          <input class="form-control" id="name" name="name" maxlength="200" required
+                 value="{{ request.form.get('name', product.name if product else '') }}">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="unit_of_measure">Unit of measure</label>
+          <input class="form-control" id="unit_of_measure" name="unit_of_measure" maxlength="50" required
+                 value="{{ request.form.get('unit_of_measure', product.unit_of_measure if product else '') }}">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="default_unit_price">Default unit price</label>
+          <input class="form-control" id="default_unit_price" name="default_unit_price" type="number" step="0.01" min="0"
+                 value="{{ request.form.get('default_unit_price', product.default_unit_price if product and product.default_unit_price is not none else '') }}">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="currency">Currency</label>
+          <input class="form-control" id="currency" name="currency" maxlength="3"
+                 value="{{ request.form.get('currency', product.currency if product and product.currency else 'USD') }}">
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="description">Description</label>
+          <textarea class="form-control" id="description" name="description" rows="2" maxlength="2000">{{ request.form.get('description', product.description if product and product.description else '') }}</textarea>
+        </div>
+        <div class="col-12">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="is_active" name="is_active"
+                   {% if product is none or product.is_active %}checked{% endif %}>
+            <label class="form-check-label" for="is_active">Product is active and selectable</label>
+          </div>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary mt-3">{{ "Create Product" if product is none else "Save Product" }}</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

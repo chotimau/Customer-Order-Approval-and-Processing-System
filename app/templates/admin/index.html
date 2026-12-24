@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">Administration</h1>
+  <span class="text-muted small">Administrative access does not grant approval authority.</span>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-4 col-lg-2">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Users</div>
+      <div class="fs-4">{{ counts.users }}</div>
+      <a href="{{ url_for('admin.users') }}">Manage</a>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-lg-2">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Departments</div>
+      <div class="fs-4">{{ counts.departments }}</div>
+      <a href="{{ url_for('admin.departments') }}">Manage</a>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-lg-2">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Products</div>
+      <div class="fs-4">{{ counts.products }}</div>
+      <a href="{{ url_for('admin.products') }}">Manage</a>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-lg-2">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Customers</div>
+      <div class="fs-4">{{ counts.customers }}</div>
+      <a href="{{ url_for('admin.customers') }}">Manage</a>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-lg-2">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Audit log</div>
+      <div class="fs-4">{{ counts.audit_logs }}</div>
+      <a href="{{ url_for('admin.audit_logs') }}">View</a>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-lg-2">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Email outbox</div>
+      <div class="fs-4">{{ counts.outbox }}</div>
+      <a href="{{ url_for('admin.email_logs') }}">View</a>
+    </div></div>
+  </div>
+</div>
+
+<div class="list-group">
+  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.users') }}">Users, roles and approval assignments</a>
+  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.departments') }}">Departments</a>
+  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.products') }}">Demo product catalogue</a>
+  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.customers') }}">Demo customers</a>
+  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.audit_logs') }}">Audit history (read-only)</a>
+  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.email_logs') }}">Email outbox log (read-only)</a>
+  <a class="list-group-item list-group-item-action" href="{{ url_for('admin.config') }}">Safe configuration summary</a>
+</div>
+{% endblock %}

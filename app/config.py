@@ -27,8 +27,11 @@ def _int_env(name: str, default: str) -> int:
 
 
 class Config:
+    APP_ENV = os.getenv("APP_ENV", "development")
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
+    # Non-local deployments must use HTTPS and secure cookies.
+    SESSION_COOKIE_SECURE = APP_ENV not in ("development", "testing")
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me")
     SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False

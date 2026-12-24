@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}{{ "New User" if user is none else "Edit User" }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">{{ "New User" if user is none else "Edit User" }}</h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('admin.users') }}">Back to Users</a>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <form method="post" action="{{ url_for('admin.create_user') if user is none else url_for('admin.edit_user', user_id=user.id) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label" for="full_name">Full name</label>
+          <input class="form-control" id="full_name" name="full_name" maxlength="200" required
+                 value="{{ request.form.get('full_name', user.full_name if user else '') }}">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="email">Email</label>
+          <input class="form-control" id="email" name="email" type="email" maxlength="255" required
+                 value="{{ request.form.get('email', user.email if user else '') }}">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="password">{{ "Password" if user is none else "New password (leave blank to keep current)" }}</label>
+          <input class="form-control" id="password" name="password" type="password" autocomplete="new-password"
+                 {% if user is none %}required{% endif %}>
+          <div class="form-text">At least 8 characters. Passwords are stored only as hashes.</div>
+        </div>
+        <div class="col-md-6 d-flex align-items-end">
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="is_active" name="is_active"
+                   {% if user is none or user.is_active %}checked{% endif %}>
+            <label class="form-check-label" for="is_active">Account is active</label>
+          </div>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary mt-3">{{ "Create User" if user is none else "Save User" }}</button>
+    </form>
+  </div>
+</div>
+
+{% if user is not none %}
+  <div class="card">
+    <div class="card-header">Role and approval assignments</div>
+    <div class="card-body">
+      {% if assignments %}
+        <div class="table-responsive mb-4">
+          <table class="table table-sm align-middle">
+            <thead>
+              <tr>
+                <th>Role</th>
+                <th>Department</th>
+                <th>Approval scope</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for assignment in assignments %}
+                <tr>
+                  <td>{{ assignment.role.name if assignment.role else assignment.role_id }}</td>
+                  <td>{{ assignment.department.code if assignment.department else "—" }}</td>
+                  <td>{{ assignment.approval_scope or "—" }}</td>
+                  <td>
+                    {% if assignment.is_active %}
+                      <span class="badge text-bg-success">ACTIVE</span>
+                    {% else %}
+                      <span class="badge text-bg-secondary">INACTIVE</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <form method="post" action="{{ url_for('admin.toggle_assignment', user_id=user.id, assignment_id=assignment.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-outline-secondary btn-sm">
+                        {{ "Deactivate" if assignment.is_active else "Activate" }}
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="text-muted">No role assignments yet. The user cannot use the application until a role is assigned.</p>
+      {% endif %}
+
+      <h2 class="h6">Add a role assignment</h2>
+      <form method="post" action="{{ url_for('admin.add_assignment', user_id=user.id) }}" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-md-4">
+          <label class="form-label" for="role_name">Role</label>
+          <select class="form-select" id="role_name" name="role_name" required>
+            {% for role in roles %}
+              <option value="{{ role.name }}">{{ role.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="department_id">Department</label>
+          <select class="form-select" id="department_id" name="department_id">
+            <option value="">None</option>
+            {% for department in departments %}
+              <option value="{{ department.id }}">{{ department.code }} - {{ department.name }}{% if not department.is_active %} (inactive){% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="approval_scope">Approval scope</label>
+          <select class="form-select" id="approval_scope" name="approval_scope">
+            <option value="">None</option>
+            {% for scope in allowed_scopes %}
+              <option value="{{ scope }}">{{ scope }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-12">
+          <button type="submit" class="btn btn-primary btn-sm">Add Assignment</button>
+          <span class="form-text ms-2">A LEAD assignment requires an active department and an approval scope. ADMIN does not grant approval authority.</span>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Admin - Users{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">Users</h1>
+  <div class="d-flex gap-2">
+    <a class="btn btn-primary btn-sm" href="{{ url_for('admin.create_user') }}">New User</a>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('admin.index') }}">Admin Home</a>
+  </div>
+</div>
+
+<div class="table-responsive">
+  <table class="table table-striped align-middle">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Name</th>
+        <th>Email</th>
+        <th>Status</th>
+        <th>Active role assignments</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for user in users %}
+        <tr>
+          <td>{{ user.id }}</td>
+          <td>{{ user.full_name }}</td>
+          <td>{{ user.email }}</td>
+          <td>
+            {% if user.is_active %}
+              <span class="badge text-bg-success">ACTIVE</span>
+            {% else %}
+              <span class="badge text-bg-secondary">INACTIVE</span>
+            {% endif %}
+          </td>
+          <td>
+            {% for item in assignments.get(user.id, []) %}
+              <span class="badge text-bg-light border text-dark">
+                {{ item.role }}{% if item.department_code %} / {{ item.department_code }}{% endif %}{% if item.approval_scope %} / {{ item.approval_scope }}{% endif %}
+              </span>
+            {% else %}
+              <span class="text-muted">None</span>
+            {% endfor %}
+          </td>
+          <td class="text-nowrap">
+            <a class="btn btn-outline-primary btn-sm" href="{{ url_for('admin.edit_user', user_id=user.id) }}">Edit</a>
+            <form method="post" action="{{ url_for('admin.toggle_user', user_id=user.id) }}" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-outline-secondary btn-sm">
+                {{ "Disable" if user.is_active else "Enable" }}
+              </button>
+            </form>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="text-muted">No users found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

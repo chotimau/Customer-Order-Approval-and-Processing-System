@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Admin - Audit Logs{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">Audit History</h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('admin.index') }}">Admin Home</a>
+</div>
+<p class="text-muted small">Audit entries are read-only. The most recent 500 entries are shown.</p>
+
+<div class="table-responsive">
+  <table class="table table-sm table-striped align-middle">
+    <thead>
+      <tr><th>ID</th><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Channel</th><th>Request ID</th></tr>
+    </thead>
+    <tbody>
+      {% for log in logs %}
+        <tr>
+          <td>{{ log.id }}</td>
+          <td class="text-nowrap">{{ log.created_at }}</td>
+          <td>{{ log.actor.full_name if log.actor else "System" }}</td>
+          <td>{{ log.action }}</td>
+          <td>{{ log.entity_type }} #{{ log.entity_id }}</td>
+          <td>{{ log.channel }}</td>
+          <td>{{ log.request_id or "—" }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7" class="text-muted">No audit entries found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

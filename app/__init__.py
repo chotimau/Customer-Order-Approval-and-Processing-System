@@ -6,6 +6,7 @@ from . import models  # noqa: F401
 from .config import Config
 from .extensions import csrf, db, login_manager, migrate
 from .models import User
+from .routes.admin import admin_bp
 from .routes.auth import auth_bp
 from .routes.dashboard import dashboard_bp
 from .routes.orders import orders_bp
@@ -37,6 +38,7 @@ def create_app(config_class=Config) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(orders_bp)
+    app.register_blueprint(admin_bp)
 
     @app.context_processor
     def inject_helpers():

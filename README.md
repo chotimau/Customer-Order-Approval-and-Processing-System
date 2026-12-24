@@ -35,6 +35,15 @@ The outbox worker scaffold is started with:
 python run_worker.py
 ```
 
+## Tests
+
+Automated tests use pytest with a temporary SQLite database created by the
+Alembic migrations:
+
+```bash
+python -m pytest -q
+```
+
 ## Demo accounts (fictional data)
 
 | Name | Email | Password | Role / scope |
@@ -44,19 +53,66 @@ python run_worker.py
 | Demo Packaging Lead | demo.packaging@example.test | DemoPass123! | LEAD / PACKAGING_APPROVAL |
 | Demo Administrator | demo.admin@example.test | DemoPass123! | ADMIN |
 
+## Authentication and authorization
+
+- Login and logout are handled by the portal. Passwords are stored only as
+  Werkzeug password hashes.
+- All protected routes require a signed-in, active user. An inactive user cannot
+  log in, and an existing session stops working when the account is disabled.
+- Roles are stored in `roles` and assigned with `user_role_assignments`. Role
+  checks are enforced on the server for every protected route.
+- `EMPLOYEE` users can view and edit their own orders, create drafts and submit
+  their own drafts. They cannot approve orders or use admin screens.
+- `LEAD` users need an active department and approval scope
+  (`FIRST_APPROVAL` or `PACKAGING_APPROVAL`). Approval authority checks require
+  all of: active user, active `LEAD` assignment with the exact department and
+  scope, active assignment to the specific pending stage, matching order
+  status and matching order version. A lead can view orders they created or
+  orders where they have an active stage assignment.
+- `ADMIN` users can access admin screens, view all orders, manage users, role
+  assignments, departments, products and customers, and view read-only audit
+  logs, email outbox logs and a safe configuration summary. Admin access does
+  not grant approval authority. Admin accounts do not create orders unless an
+  `EMPLOYEE` role is also assigned.
+- `roles_required` redirects unauthenticated users to login and returns HTTP 403
+  for signed-in users without the required role.
+- Login only redirects to local (`/...`) `next` targets.
+- In non-development, non-testing environments (`APP_ENV`), session cookies are
+  marked `Secure`.
+
+## Admin screens
+
+`/admin` is available to users with the `ADMIN` role:
+
+- Users: create and edit accounts, enable/disable accounts, add and deactivate
+  role assignments. A `LEAD` assignment requires an active department and an
+  approval scope.
+- Departments, demo products and demo customers: create and edit records.
+- Audit log and email outbox log: read-only views.
+- Configuration: read-only safe summary. Settings are managed through
+  environment variables; secrets are not shown.
+
+Admin changes write audit log entries.
+
 ## Current status
 
 Implemented:
 - Application factory, configuration, SQLAlchemy models and migrations
-- Login/logout with session handling and audit entries
-- Scoped role/assignment authorization helpers
+- Login/logout with session handling, audit entries, inactive-user blocking and
+  safe redirect handling
+- Scoped role/assignment authorization helpers, including stage-level approval
+  authority checks
+- Admin screens for users, role assignments, departments, products, customers,
+  read-only audit/email logs and safe configuration
 - Repeatable demo seed script
 - Draft order creation and editing with catalogue products and server-side totals
 - Draft submission: creates the first approval stage and approver assignment
+- Automated pytest tests for authentication, roles, scopes and admin authority
 
 Not yet implemented:
 - Portal approval queue and decision route
 - Email approval tokens, confirmation page and email templates
 - Transactional outbox worker and email provider adapter
 - Packaging-stage handling after first approval
-- Fulfilment tracking, admin screens and automated tests
+- Fulfilment tracking
+- Automated tests for later workflow phases

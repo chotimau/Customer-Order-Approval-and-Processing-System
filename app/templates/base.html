@@ -17,6 +17,9 @@
           {% if user_has_role("EMPLOYEE") %}
             <a class="text-light text-decoration-none" href="{{ url_for('orders.create_draft') }}">New Order</a>
           {% endif %}
+          {% if user_has_role("ADMIN") %}
+            <a class="text-light text-decoration-none" href="{{ url_for('admin.index') }}">Admin</a>
+          {% endif %}
           <span class="text-light small">{{ current_user.full_name }}</span>
           <form method="post" action="{{ url_for('auth.logout') }}" class="m-0">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

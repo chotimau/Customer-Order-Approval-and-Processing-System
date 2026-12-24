@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ "New Customer" if customer is none else "Edit Customer" }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">{{ "New Customer" if customer is none else "Edit Customer" }}</h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('admin.customers') }}">Back to Customers</a>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <form method="post" action="{{ url_for('admin.create_customer') if customer is none else url_for('admin.edit_customer', customer_id=customer.id) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="form-label" for="customer_code">Customer code</label>
+          <input class="form-control" id="customer_code" name="customer_code" maxlength="50"
+                 value="{{ request.form.get('customer_code', customer.customer_code if customer and customer.customer_code else '') }}">
+        </div>
+        <div class="col-md-8">
+          <label class="form-label" for="name">Name</label>
+          <input class="form-control" id="name" name="name" maxlength="200" required
+                 value="{{ request.form.get('name', customer.name if customer else '') }}">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="contact_email">Contact email</label>
+          <input class="form-control" id="contact_email" name="contact_email" type="email" maxlength="255"
+                 value="{{ request.form.get('contact_email', customer.contact_email if customer and customer.contact_email else '') }}">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="contact_phone">Contact phone</label>
+          <input class="form-control" id="contact_phone" name="contact_phone" maxlength="50"
+                 value="{{ request.form.get('contact_phone', customer.contact_phone if customer and customer.contact_phone else '') }}">
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="address">Address</label>
+          <textarea class="form-control" id="address" name="address" rows="2" maxlength="500">{{ request.form.get('address', customer.address if customer and customer.address else '') }}</textarea>
+        </div>
+        <div class="col-12">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="is_active" name="is_active"
+                   {% if customer is none or customer.is_active %}checked{% endif %}>
+            <label class="form-check-label" for="is_active">Customer is active and selectable</label>
+          </div>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary mt-3">{{ "Create Customer" if customer is none else "Save Customer" }}</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

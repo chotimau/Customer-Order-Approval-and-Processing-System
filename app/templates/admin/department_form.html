@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ "New Department" if department is none else "Edit Department" }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">{{ "New Department" if department is none else "Edit Department" }}</h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('admin.departments') }}">Back to Departments</a>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <form method="post" action="{{ url_for('admin.create_department') if department is none else url_for('admin.edit_department', department_id=department.id) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="mb-3">
+        <label class="form-label" for="code">Code</label>
+        <input class="form-control" id="code" name="code" maxlength="50" required
+               value="{{ request.form.get('code', department.code if department else '') }}">
+        <div class="form-text">For example MANAGEMENT, PACKAGING or OPERATIONS.</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="name">Name</label>
+        <input class="form-control" id="name" name="name" maxlength="200" required
+               value="{{ request.form.get('name', department.name if department else '') }}">
+      </div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="is_active" name="is_active"
+               {% if department is none or department.is_active %}checked{% endif %}>
+        <label class="form-check-label" for="is_active">Department is active</label>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ "Create Department" if department is none else "Save Department" }}</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

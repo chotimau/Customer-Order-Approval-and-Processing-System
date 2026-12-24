@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Admin - Configuration{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">Safe Configuration Summary</h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('admin.index') }}">Admin Home</a>
+</div>
+<p class="text-muted small">
+  Configuration is managed through environment variables and the server <code>.env</code> file within deployment policy.
+  This page is read-only and does not show secrets or credentials.
+</p>
+
+<div class="table-responsive">
+  <table class="table table-striped">
+    <tbody>
+      {% for key, value in safe_config.items() %}
+        <tr>
+          <th style="width: 40%;">{{ key }}</th>
+          <td>{{ value if value is not none and value != "" else "(not set)" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

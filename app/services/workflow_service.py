@@ -18,6 +18,10 @@ class WorkflowService:
         FIRST_STAGE: "PENDING_PACKAGING_APPROVAL",
         PACKAGING_STAGE: "READY_FOR_FULFILMENT",
     }
+    STAGE_PENDING_ORDER_STATUS = {
+        FIRST_STAGE: "PENDING_FIRST_APPROVAL",
+        PACKAGING_STAGE: "PENDING_PACKAGING_APPROVAL",
+    }
 
     @staticmethod
     def can_transition(current_status: str, next_status: str) -> bool:
