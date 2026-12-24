@@ -84,6 +84,28 @@
             —
           {% endfor %}
         </p>
+        {% if can_decide_stage(stage.id) %}
+          <form method="post" action="{{ url_for('approvals.decide', order_id=order.id, stage_id=stage.id) }}" class="mt-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="d-flex flex-wrap gap-2 mb-3">
+              <button type="submit" name="action" value="APPROVE" class="btn btn-success">Approve</button>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="rejection_category_{{ stage.id }}">Rejection reason</label>
+              <select class="form-select" id="rejection_category_{{ stage.id }}" name="rejection_category">
+                <option value="">Select a reason</option>
+                {% for code, label in rejection_options.items() %}
+                  <option value="{{ code }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="rejection_explanation_{{ stage.id }}">Explanation (required for Other)</label>
+              <textarea class="form-control" id="rejection_explanation_{{ stage.id }}" name="rejection_explanation" rows="3"></textarea>
+            </div>
+            <button type="submit" name="action" value="REJECT" class="btn btn-danger">Reject</button>
+          </form>
+        {% endif %}
         {% if stage.decided_at %}<p class="mb-1"><strong>Decided at:</strong> {{ stage.decided_at }}</p>{% endif %}
         {% for decision in stage.decisions %}
           <p class="mb-1">

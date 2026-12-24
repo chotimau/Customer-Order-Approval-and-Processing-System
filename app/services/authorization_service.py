@@ -255,6 +255,53 @@ class AuthorizationService:
         return query.filter(or_(own, Order.id.in_(assigned)))
 
 
+    @classmethod
+    def pending_approval_stages(cls, user_id: int) -> list[tuple]:
+        """Return pending approval stages currently assigned to a lead.
+
+        The result is filtered by active lead scope, active assignment, stage
+        status, matching order status and matching order version. It is a read
+        helper for the portal queue; it does not apply a decision.
+        """
+        from ..models import Order
+
+        if not cls.is_active_user(user_id):
+            return []
+        pairs = cls._lead_scope_pairs(user_id)
+        if not pairs:
+            return []
+
+        rows = (
+            db.session.query(ApprovalStage, Order)
+            .join(Order, Order.id == ApprovalStage.order_id)
+            .join(
+                ApprovalAssignment,
+                ApprovalAssignment.approval_stage_id == ApprovalStage.id,
+            )
+            .filter(
+                ApprovalStage.status == "PENDING",
+                ApprovalAssignment.approver_user_id == user_id,
+                ApprovalAssignment.assignment_status == "ACTIVE",
+            )
+            .order_by(ApprovalStage.id)
+            .all()
+        )
+
+        result = []
+        for stage, order in rows:
+            code = (stage.stage_code or "").upper()
+            if (stage.department_id, code) not in pairs:
+                continue
+            if WorkflowService.STAGE_PENDING_ORDER_STATUS.get(code) != order.status:
+                continue
+            if stage.order_version != order.version:
+                continue
+            if not cls.can_decide_stage(user_id, stage.id):
+                continue
+            result.append((stage, order))
+        return result
+
+
 def roles_required(*roles: str):
     def decorator(view_func):
         @wraps(view_func)

@@ -9,6 +9,7 @@ from ..models import Customer, Order, Product
 from ..models.order import ORDER_STATUSES
 from ..services.authorization_service import AuthorizationService
 from ..services.order_service import OrderService
+from ..services.workflow_service import WorkflowService
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/orders")
 
@@ -113,7 +114,12 @@ def detail(order_id: int):
         flash("You do not have permission to view this order.", "danger")
         return redirect(url_for("orders.index"))
 
-    return render_template("orders/detail.html", order=order)
+    return render_template(
+        "orders/detail.html",
+        order=order,
+        rejection_options=WorkflowService.rejection_reason_options(),
+        other_code=WorkflowService.other_rejection_code(),
+    )
 
 
 @orders_bp.route("/new", methods=["GET", "POST"])

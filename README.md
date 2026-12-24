@@ -184,9 +184,9 @@ Server-side rules:
 - Order creation, editing and submission write audit entries
   (`ORDER_DRAFT_CREATED`, `ORDER_DRAFT_UPDATED`, `ORDER_SUBMITTED`).
 
-Order entry routes do not expose approval decisions. The Phase 5 workflow
-service provides the server-side decision entry point described below. No
-email approval tokens, outbox processing or fulfilment updates are included.
+Portal approval decisions use the Phase 5 workflow service through
+`/approvals` and `/orders/<id>/approvals/<stage_id>/decide`. Email approval
+tokens, outbox processing and fulfilment updates are still not included.
 
 ## Workflow engine
 
@@ -243,6 +243,7 @@ Portal and email approval channels will call the same decision method later.
 ## Current status
 
 Implemented:
+- Portal approval queue and decision route for authorized leads
 - Application factory, configuration, SQLAlchemy models and migrations
 - Login/logout with session handling, audit entries, inactive-user blocking and
   safe redirect handling
@@ -261,7 +262,6 @@ Implemented:
   demo seeding, order entry and workflow transitions
 
 Not yet implemented:
-- Portal approval queue and decision route
 - Email approval tokens, confirmation page and email templates
 - Transactional outbox worker and email provider adapter
 - Packaging-stage handling after first approval

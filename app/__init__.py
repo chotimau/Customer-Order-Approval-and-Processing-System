@@ -7,6 +7,7 @@ from .config import Config
 from .extensions import csrf, db, login_manager, migrate
 from .models import User
 from .routes.admin import admin_bp
+from .routes.approvals import approvals_bp
 from .routes.auth import auth_bp
 from .routes.dashboard import dashboard_bp
 from .routes.orders import orders_bp
@@ -38,6 +39,7 @@ def create_app(config_class=Config) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(orders_bp)
+    app.register_blueprint(approvals_bp)
     app.register_blueprint(admin_bp)
 
     @app.context_processor
@@ -47,7 +49,15 @@ def create_app(config_class=Config) -> Flask:
                 return False
             return AuthorizationService.has_role(current_user.id, *roles)
 
-        return {"user_has_role": user_has_role}
+        def can_decide_stage(stage_id: int) -> bool:
+            if not current_user.is_authenticated:
+                return False
+            return AuthorizationService.can_decide_stage(current_user.id, stage_id)
+
+        return {
+            "user_has_role": user_has_role,
+            "can_decide_stage": can_decide_stage,
+        }
 
     @app.get("/")
     def index():
