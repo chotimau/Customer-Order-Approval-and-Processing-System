@@ -1,7 +1,16 @@
 from werkzeug.security import check_password_hash
 
 from app.extensions import db
-from app.models import AuditLog, Order, User, UserRoleAssignment
+from app.models import (
+    ApprovalAssignment,
+    ApprovalStage,
+    AuditLog,
+    Department,
+    Order,
+    User,
+    UserRoleAssignment,
+)
+from app.routes.auth import _is_safe_redirect
 from app.services.authentication_service import verify_password
 from app.services.authorization_service import AuthorizationService
 
@@ -711,3 +720,218 @@ def test_inactive_lead_cannot_log_in(app, client, seed):
     response = login(client, "inactive.lead@test.local")
     assert response.status_code == 401
     assert client.get("/dashboard").status_code == 302
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 corrections: lead visibility consistency
+# ---------------------------------------------------------------------------
+
+
+def test_lead_visibility_requires_active_lead_role_assignment(app, client, seed):
+    lead_id = seed["users"]["mgmt_lead"]
+    order_id = seed["orders"]["pending_first"]
+
+    login(client, "mgmt.lead@test.local")
+    assert client.get(f"/orders/{order_id}").status_code == 200
+
+    with app.app_context():
+        assignment = UserRoleAssignment.query.filter_by(
+            user_id=lead_id,
+            role_id=seed["roles"]["LEAD"],
+            department_id=seed["departments"]["MANAGEMENT"],
+            approval_scope="FIRST_APPROVAL",
+        ).first()
+        assignment.is_active = False
+        db.session.commit()
+
+        assert not AuthorizationService.can_view_order(lead_id, order_id)
+        assert not AuthorizationService.can_decide_stage(
+            lead_id, seed["stages"]["first"]
+        )
+        visible = AuthorizationService.apply_order_visibility(
+            Order.query, lead_id
+        ).all()
+        assert [order.id for order in visible] == []
+
+    detail = client.get(f"/orders/{order_id}")
+    assert detail.status_code == 302
+    assert detail.headers["Location"].endswith("/orders")
+    orders_list = client.get("/orders")
+    assert b"ORD-TEST-0003" not in orders_list.data
+
+
+def test_lead_visibility_requires_active_department(app, client, seed):
+    lead_id = seed["users"]["mgmt_lead"]
+    order_id = seed["orders"]["pending_first"]
+
+    login(client, "mgmt.lead@test.local")
+    assert client.get(f"/orders/{order_id}").status_code == 200
+
+    with app.app_context():
+        department = db.session.get(Department, seed["departments"]["MANAGEMENT"])
+        department.is_active = False
+        db.session.commit()
+
+        assert not AuthorizationService.can_view_order(lead_id, order_id)
+        assert not AuthorizationService.can_approve_stage(
+            lead_id,
+            department_id=seed["departments"]["MANAGEMENT"],
+            stage_code="FIRST_APPROVAL",
+        )
+        assert not AuthorizationService.can_decide_stage(
+            lead_id, seed["stages"]["first"]
+        )
+        visible = AuthorizationService.apply_order_visibility(
+            Order.query, lead_id
+        ).all()
+        assert [order.id for order in visible] == []
+
+        # Legitimate employee and administrator access is preserved.
+        assert AuthorizationService.can_view_order(
+            seed["users"]["employee"], order_id
+        )
+        assert AuthorizationService.can_view_order(seed["users"]["admin"], order_id)
+
+    detail = client.get(f"/orders/{order_id}")
+    assert detail.status_code == 302
+    orders_list = client.get("/orders")
+    assert b"ORD-TEST-0003" not in orders_list.data
+
+    client.post("/logout")
+    login(client, "employee@test.local")
+    assert b"ORD-TEST-0003" in client.get("/orders").data
+
+
+def test_stale_approval_assignment_does_not_grant_lead_visibility(app, client, seed):
+    lead_id = seed["users"]["mgmt_lead"]
+    order_id = seed["orders"]["pending_first"]
+    stage_id = seed["stages"]["first"]
+    assignment_id = seed["assignment_ids"]["mgmt_first"]
+
+    login(client, "mgmt.lead@test.local")
+    assert client.get(f"/orders/{order_id}").status_code == 200
+
+    def assert_no_access():
+        with app.app_context():
+            assert not AuthorizationService.can_view_order(lead_id, order_id)
+            assert not AuthorizationService.can_decide_stage(lead_id, stage_id)
+            visible = AuthorizationService.apply_order_visibility(
+                Order.query, lead_id
+            ).all()
+            assert order_id not in [order.id for order in visible]
+        assert client.get(f"/orders/{order_id}").status_code == 302
+        assert b"ORD-TEST-0003" not in client.get("/orders").data
+
+    # Superseded stage assignment.
+    with app.app_context():
+        assignment = db.session.get(ApprovalAssignment, assignment_id)
+        assignment.assignment_status = "SUPERSEDED"
+        db.session.commit()
+    assert_no_access()
+
+    # Assignment active again, but stage already decided.
+    with app.app_context():
+        assignment = db.session.get(ApprovalAssignment, assignment_id)
+        assignment.assignment_status = "ACTIVE"
+        stage = db.session.get(ApprovalStage, stage_id)
+        stage.status = "APPROVED"
+        db.session.commit()
+    assert_no_access()
+
+    # Stage pending again, but order version no longer matches the stage.
+    with app.app_context():
+        stage = db.session.get(ApprovalStage, stage_id)
+        stage.status = "PENDING"
+        order = db.session.get(Order, order_id)
+        order.version = order.version + 1
+        db.session.commit()
+    assert_no_access()
+
+
+def test_lead_cannot_view_orders_outside_authorized_scope(app, seed):
+    with app.app_context():
+        mgmt_lead = seed["users"]["mgmt_lead"]
+        packaging_lead = seed["users"]["packaging_lead"]
+        other_dept_lead = seed["users"]["other_dept_lead"]
+
+        assert AuthorizationService.can_view_order(
+            mgmt_lead, seed["orders"]["pending_first"]
+        )
+        assert not AuthorizationService.can_view_order(
+            mgmt_lead, seed["orders"]["pending_packaging"]
+        )
+        assert not AuthorizationService.can_view_order(
+            mgmt_lead, seed["orders"]["draft_other"]
+        )
+
+        assert AuthorizationService.can_view_order(
+            packaging_lead, seed["orders"]["pending_packaging"]
+        )
+        assert not AuthorizationService.can_view_order(
+            packaging_lead, seed["orders"]["pending_first"]
+        )
+        assert not AuthorizationService.can_view_order(
+            other_dept_lead, seed["orders"]["pending_first"]
+        )
+
+        visible = AuthorizationService.apply_order_visibility(
+            Order.query, other_dept_lead
+        ).all()
+        assert visible == []
+
+
+def test_safe_redirect_validation_unit_cases():
+    for target in (
+        "/",
+        "/orders",
+        "/orders?status=DRAFT",
+        "/orders/1#items",
+        "/admin/users",
+    ):
+        assert _is_safe_redirect(target), target
+
+    for target in (
+        None,
+        "",
+        "orders",
+        "//evil.example",
+        "///evil.example",
+        "////evil.example",
+        "/\\evil.example",
+        "\\evil.example",
+        "https://evil.example/",
+        "http://evil.example/",
+        "javascript:alert(1)",
+        "data:text/html,hello",
+        " / /evil.example",
+        "//",
+        "/orders\r\nLocation: https://evil.example",
+        "/orders\t/evil",
+    ):
+        assert not _is_safe_redirect(target), repr(target)
+
+
+def test_login_rejects_unsafe_redirect_variants(client, seed):
+    for target in (
+        "///evil.example",
+        "/\\evil.example",
+        "//evil.example/path",
+        "javascript:alert(1)",
+        "https://evil.example/orders",
+    ):
+        response = client.post(
+            "/login",
+            query_string={"next": target},
+            data={"email": "employee@test.local", "password": TEST_PASSWORD},
+        )
+        assert response.status_code == 302, target
+        assert response.headers["Location"].endswith("/dashboard"), target
+        client.post("/logout")
+
+    safe = client.post(
+        "/login",
+        query_string={"next": "/orders?status=DRAFT"},
+        data={"email": "employee@test.local", "password": TEST_PASSWORD},
+    )
+    assert safe.status_code == 302
+    assert safe.headers["Location"].endswith("/orders?status=DRAFT")

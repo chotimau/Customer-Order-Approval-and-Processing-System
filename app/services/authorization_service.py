@@ -2,7 +2,7 @@ from functools import wraps
 
 from flask import abort
 from flask_login import current_user, login_required
-from sqlalchemy import false, or_, select
+from sqlalchemy import and_, false, or_, select
 
 from ..extensions import db
 from ..models import (
@@ -72,6 +72,61 @@ class AuthorizationService:
         return cls.has_role(user_id, "EMPLOYEE")
 
     @classmethod
+    def _lead_scope_pairs(cls, user_id: int) -> list[tuple[int, str]]:
+        """Active LEAD department/scope pairs for a user.
+
+        get_assignments already excludes inactive users, inactive role
+        assignments and inactive departments.
+        """
+        pairs = set()
+        for a in cls.get_assignments(user_id):
+            if a["role"].upper() != "LEAD":
+                continue
+            department_id = a["department_id"]
+            scope = (a["approval_scope"] or "").upper()
+            if department_id is None:
+                continue
+            if scope not in WorkflowService.STAGE_PENDING_ORDER_STATUS:
+                continue
+            pairs.add((department_id, scope))
+        return sorted(pairs)
+
+    @classmethod
+    def _has_valid_lead_stage_access(cls, user_id: int, order: Order) -> bool:
+        """Return True when an active stage assignment matches active LEAD scope.
+
+        A stale approval assignment (inactive assignment, decided stage, wrong
+        order status or stale order version) grants no access on its own.
+        """
+        pairs = cls._lead_scope_pairs(user_id)
+        if not pairs:
+            return False
+        if order.status not in WorkflowService.STAGE_PENDING_ORDER_STATUS.values():
+            return False
+        rows = (
+            db.session.query(ApprovalStage.department_id, ApprovalStage.stage_code)
+            .join(
+                ApprovalAssignment,
+                ApprovalAssignment.approval_stage_id == ApprovalStage.id,
+            )
+            .filter(
+                ApprovalStage.order_id == order.id,
+                ApprovalStage.status == "PENDING",
+                ApprovalStage.order_version == order.version,
+                ApprovalAssignment.approver_user_id == user_id,
+                ApprovalAssignment.assignment_status == "ACTIVE",
+            )
+            .all()
+        )
+        for department_id, stage_code in rows:
+            code = (stage_code or "").upper()
+            if WorkflowService.STAGE_PENDING_ORDER_STATUS.get(code) != order.status:
+                continue
+            if (department_id, code) in pairs:
+                return True
+        return False
+
+    @classmethod
     def can_view_order(cls, user_id: int, order_id: int) -> bool:
         if not cls.is_active_user(user_id):
             return False
@@ -82,17 +137,7 @@ class AuthorizationService:
             return False
         if order.created_by_user_id == user_id:
             return True
-        assigned = (
-            select(ApprovalAssignment.id)
-            .join(ApprovalStage, ApprovalStage.id == ApprovalAssignment.approval_stage_id)
-            .where(
-                ApprovalAssignment.approver_user_id == user_id,
-                ApprovalAssignment.assignment_status == "ACTIVE",
-                ApprovalStage.order_id == order_id,
-            )
-            .limit(1)
-        )
-        return db.session.execute(assigned).first() is not None
+        return cls._has_valid_lead_stage_access(user_id, order)
 
     @classmethod
     def can_approve_stage(cls, user_id: int, *, department_id: int, stage_code: str) -> bool:
@@ -150,20 +195,45 @@ class AuthorizationService:
         if cls.can_access_admin(user_id):
             return query
         own = Order.created_by_user_id == user_id
-        if cls.has_role(user_id, "LEAD"):
-            assigned = (
-                select(ApprovalStage.order_id)
-                .join(
-                    ApprovalAssignment,
-                    ApprovalAssignment.approval_stage_id == ApprovalStage.id,
+        pairs = cls._lead_scope_pairs(user_id)
+        if not pairs:
+            return query.filter(own)
+
+        stage_scope = or_(
+            *[
+                and_(
+                    ApprovalStage.department_id == department_id,
+                    ApprovalStage.stage_code == scope,
                 )
-                .where(
-                    ApprovalAssignment.approver_user_id == user_id,
-                    ApprovalAssignment.assignment_status == "ACTIVE",
+                for department_id, scope in pairs
+            ]
+        )
+        stage_status_matches = or_(
+            *[
+                and_(
+                    ApprovalStage.stage_code == stage_code,
+                    Order.status == pending_status,
+                    Order.version == ApprovalStage.order_version,
                 )
+                for stage_code, pending_status in WorkflowService.STAGE_PENDING_ORDER_STATUS.items()
+            ]
+        )
+        assigned = (
+            select(ApprovalStage.order_id)
+            .join(Order, Order.id == ApprovalStage.order_id)
+            .join(
+                ApprovalAssignment,
+                ApprovalAssignment.approval_stage_id == ApprovalStage.id,
             )
-            return query.filter(or_(own, Order.id.in_(assigned)))
-        return query.filter(own)
+            .where(
+                ApprovalAssignment.approver_user_id == user_id,
+                ApprovalAssignment.assignment_status == "ACTIVE",
+                ApprovalStage.status == "PENDING",
+                stage_scope,
+                stage_status_matches,
+            )
+        )
+        return query.filter(or_(own, Order.id.in_(assigned)))
 
 
 def roles_required(*roles: str):

@@ -27,10 +27,22 @@ auth_bp = Blueprint("auth", __name__)
 
 
 def _is_safe_redirect(target: str | None) -> bool:
-    if not target:
+    """Allow only local absolute paths as post-login redirect targets."""
+    if not target or not isinstance(target, str):
+        return False
+    # Reject control characters and backslashes. Browsers treat a backslash as
+    # a path separator, so "/\\evil.example" can become "//evil.example".
+    if any(ch in target for ch in ("\\", "\r", "\n", "\t", "\x00")):
+        return False
+    if not target.startswith("/"):
+        return False
+    # Reject protocol-relative ("//host") and triple-slash ("///host") targets.
+    if target.startswith("//"):
         return False
     parsed = urlparse(target)
-    return parsed.scheme == "" and parsed.netloc == "" and target.startswith("/")
+    if parsed.scheme or parsed.netloc:
+        return False
+    return True
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])

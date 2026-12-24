@@ -17,7 +17,7 @@ python -m venv .venv
 .venv/Scripts/activate        # Windows (Git Bash); use source .venv/bin/activate on Linux/macOS
 pip install -r requirements.txt
 cp .env.example .env          # then set SECRET_KEY and other values as needed
-flask --app run.py db upgrade
+python -m flask --app run.py db upgrade
 python scripts/seed_demo_data.py
 ```
 
@@ -68,7 +68,9 @@ python -m pytest -q
   all of: active user, active `LEAD` assignment with the exact department and
   scope, active assignment to the specific pending stage, matching order
   status and matching order version. A lead can view orders they created or
-  orders where they have an active stage assignment.
+  orders where they have a currently valid pending-stage assignment for their
+  active department and scope. A stale approval assignment does not grant
+  access after the role, department or assignment is revoked.
 - `ADMIN` users can access admin screens, view all orders, manage users, role
   assignments, departments, products and customers, and view read-only audit
   logs, email outbox logs and a safe configuration summary. Admin access does
@@ -76,7 +78,9 @@ python -m pytest -q
   `EMPLOYEE` role is also assigned.
 - `roles_required` redirects unauthenticated users to login and returns HTTP 403
   for signed-in users without the required role.
-- Login only redirects to local (`/...`) `next` targets.
+- Login only redirects to local paths. External URLs, protocol-relative
+  targets (`//host`), triple-slash targets (`///host`), backslash targets and
+  control characters are rejected and fall back to the dashboard.
 - In non-development, non-testing environments (`APP_ENV`), session cookies are
   marked `Secure`.
 
@@ -90,7 +94,11 @@ python -m pytest -q
 - Departments, demo products and demo customers: create and edit records.
 - Audit log and email outbox log: read-only views.
 - Configuration: read-only safe summary. Settings are managed through
-  environment variables; secrets are not shown.
+  environment variables (`.env` for local development); the admin page cannot
+  edit them. `SECRET_KEY`, `SMTP_PASSWORD` and the full database URL are never
+  shown. Changing configuration requires editing the environment and
+  restarting the application. Editable runtime configuration is outside the
+  current admin interface.
 
 Admin changes write audit log entries.
 
