@@ -161,7 +161,19 @@ class OrderService:
             )
 
     @staticmethod
-    def _first_stage_approvers() -> list[dict]:
+    def _designated_stage_approver(stage_code: str) -> dict:
+        """Return the single active designated lead for an approval stage.
+
+        Routing comes from the existing role-assignment structure: an active
+        LEAD user with an active department and the matching approval_scope.
+        Exactly one designated lead must exist, so submission fails safely
+        instead of guessing or implementing any-one/all approval policy.
+        """
+        scope = (stage_code or "").upper()
+        label = {
+            WorkflowService.FIRST_STAGE: "first-approval",
+            WorkflowService.PACKAGING_STAGE: "packaging-approval",
+        }.get(scope, "approval")
         rows = (
             db.session.query(UserRoleAssignment.user_id, Department.id)
             .join(Role, Role.id == UserRoleAssignment.role_id)
@@ -169,7 +181,7 @@ class OrderService:
             .join(Department, Department.id == UserRoleAssignment.department_id)
             .filter(
                 Role.name == "LEAD",
-                UserRoleAssignment.approval_scope == WorkflowService.FIRST_STAGE,
+                UserRoleAssignment.approval_scope == scope,
                 UserRoleAssignment.is_active.is_(True),
                 User.is_active.is_(True),
                 Department.is_active.is_(True),
@@ -177,7 +189,18 @@ class OrderService:
             .all()
         )
         pairs = sorted({(row[0], row[1]) for row in rows})
-        return [{"user_id": user_id, "department_id": department_id} for user_id, department_id in pairs]
+        if not pairs:
+            raise ValueError(
+                f"Cannot submit: no active {label} lead is assigned. "
+                "Ask an administrator to configure an approver."
+            )
+        if len(pairs) > 1:
+            raise ValueError(
+                f"Cannot submit: more than one active {label} lead is configured. "
+                "Ask an administrator to designate exactly one approver."
+            )
+        user_id, department_id = pairs[0]
+        return {"user_id": user_id, "department_id": department_id}
 
     @classmethod
     def create_draft_order(
@@ -363,19 +386,8 @@ class OrderService:
 
             WorkflowService.assert_transition(order.status, "PENDING_FIRST_APPROVAL")
 
-            approvers = cls._first_stage_approvers()
-            if not approvers:
-                raise ValueError(
-                    "Cannot submit: no active first-approval lead is assigned. "
-                    "Ask an administrator to configure an approver."
-                )
-            department_ids = {row["department_id"] for row in approvers}
-            if len(department_ids) != 1:
-                raise ValueError(
-                    "Cannot submit: first-approval assignments span more than one department. "
-                    "Ask an administrator to fix the assignment."
-                )
-            department_id = department_ids.pop()
+            approver = cls._designated_stage_approver(WorkflowService.FIRST_STAGE)
+            department_id = approver["department_id"]
 
             order.status = "PENDING_FIRST_APPROVAL"
             order.submitted_at = cls._now_iso()
@@ -393,14 +405,13 @@ class OrderService:
             db.session.add(stage)
             db.session.flush()
 
-            for row in approvers:
-                db.session.add(
-                    ApprovalAssignment(
-                        approval_stage_id=stage.id,
-                        approver_user_id=row["user_id"],
-                        assignment_status="ACTIVE",
-                    )
+            db.session.add(
+                ApprovalAssignment(
+                    approval_stage_id=stage.id,
+                    approver_user_id=approver["user_id"],
+                    assignment_status="ACTIVE",
                 )
+            )
 
             cls._audit(
                 actor_user_id=actor_user_id,
@@ -412,7 +423,7 @@ class OrderService:
                     "version": order.version,
                     "stage_code": stage.stage_code,
                     "stage_id": stage.id,
-                    "assigned_approver_ids": [row["user_id"] for row in approvers],
+                    "assigned_approver_ids": [approver["user_id"]],
                 },
                 request_id=request_id,
                 ip_address=ip_address,

@@ -7,6 +7,7 @@ from sqlalchemy import and_, false, or_, select
 from ..extensions import db
 from ..models import (
     ApprovalAssignment,
+    ApprovalDecision,
     ApprovalStage,
     Department,
     Order,
@@ -156,24 +157,17 @@ class AuthorizationService:
         return False
 
     @classmethod
-    def can_decide_stage(cls, user_id: int, stage_id: int) -> bool:
-        """Return True only when the user may decide this exact pending stage.
+    def is_assigned_approver_for_stage(cls, user_id: int, stage_id: int) -> bool:
+        """Return True only for the designated approver of this stage.
 
-        This checks the active user, active LEAD scope, active stage assignment,
-        current order status and order version. It does not apply a decision.
+        This checks the active user, active LEAD department/scope assignment
+        and an ACTIVE assignment to this exact stage. It does not check stage
+        or order status, so callers can report state errors separately.
         """
         if not cls.is_active_user(user_id):
             return False
         stage = db.session.get(ApprovalStage, stage_id)
-        if not stage or stage.status != "PENDING":
-            return False
-        order = db.session.get(Order, stage.order_id)
-        if not order:
-            return False
-        expected_status = WorkflowService.STAGE_PENDING_ORDER_STATUS.get(stage.stage_code)
-        if not expected_status or order.status != expected_status:
-            return False
-        if order.version != stage.order_version:
+        if not stage:
             return False
         assignment = ApprovalAssignment.query.filter_by(
             approval_stage_id=stage.id,
@@ -187,6 +181,31 @@ class AuthorizationService:
             department_id=stage.department_id,
             stage_code=stage.stage_code,
         )
+
+    @classmethod
+    def can_decide_stage(cls, user_id: int, stage_id: int) -> bool:
+        """Return True only when the user may decide this exact pending stage.
+
+        This checks the active user, active LEAD scope, active stage assignment,
+        pending stage with no existing decision, current order status and order
+        version. It does not apply a decision.
+        """
+        if not cls.is_assigned_approver_for_stage(user_id, stage_id):
+            return False
+        stage = db.session.get(ApprovalStage, stage_id)
+        if not stage or stage.status != "PENDING":
+            return False
+        if ApprovalDecision.query.filter_by(approval_stage_id=stage.id).first():
+            return False
+        order = db.session.get(Order, stage.order_id)
+        if not order:
+            return False
+        expected_status = WorkflowService.STAGE_PENDING_ORDER_STATUS.get(stage.stage_code)
+        if not expected_status or order.status != expected_status:
+            return False
+        if order.version != stage.order_version:
+            return False
+        return True
 
     @classmethod
     def apply_order_visibility(cls, query, user_id: int):

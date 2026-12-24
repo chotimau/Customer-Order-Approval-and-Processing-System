@@ -91,7 +91,7 @@
             by {{ decision.actor.full_name if decision.actor else "System" }}
             via {{ decision.channel }}
             at {{ decision.decided_at }}
-            {% if decision.reason %} — <strong>Reason:</strong> {{ decision.reason }}{% endif %}
+            {% if decision.reason_category %} — <strong>Reason:</strong> {{ decision.reason_category }}{% if decision.reason_explanation %}: {{ decision.reason_explanation }}{% endif %}{% elif decision.reason_explanation %} — <strong>Reply:</strong> {{ decision.reason_explanation }}{% endif %}
           </p>
         {% endfor %}
       </div>

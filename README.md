@@ -175,15 +175,70 @@ Server-side rules:
 - Totals are calculated on the server from the catalogue unit price. If any
   selected product has no price, the order total stays empty.
 - Submission sets the order to `PENDING_FIRST_APPROVAL`, increments the order
-  version, creates one `FIRST_APPROVAL` stage and assigns the active
-  `FIRST_APPROVAL` lead(s). If no active first-approval lead exists, or the
-  assignments span more than one department, submission fails with a message
-  and the order stays a draft.
+  version, creates one `FIRST_APPROVAL` stage and assigns exactly one
+  designated active `FIRST_APPROVAL` lead. The first approver is not
+  hard-coded to Management: the route comes from the active `LEAD` role
+  assignment with department and `FIRST_APPROVAL` scope. If no active
+  first-approval lead exists, or more than one active lead is configured,
+  submission fails with a message and the order stays a draft.
 - Order creation, editing and submission write audit entries
   (`ORDER_DRAFT_CREATED`, `ORDER_DRAFT_UPDATED`, `ORDER_SUBMITTED`).
 
-Order entry does not include approval decisions, email approval tokens,
-outbox processing or fulfilment updates.
+Order entry routes do not expose approval decisions. The Phase 5 workflow
+service provides the server-side decision entry point described below. No
+email approval tokens, outbox processing or fulfilment updates are included.
+
+## Workflow engine
+
+`app/services/workflow_service.py` is the single server-side workflow engine.
+Portal and email approval channels will call the same decision method later.
+
+- Order status transitions are explicit:
+  - `DRAFT -> PENDING_FIRST_APPROVAL` or `CANCELLED`
+  - `PENDING_FIRST_APPROVAL -> PENDING_PACKAGING_APPROVAL`, `REJECTED` or
+    `CANCELLED`
+  - `PENDING_PACKAGING_APPROVAL -> READY_FOR_FULFILMENT`, `REJECTED` or
+    `CANCELLED`
+  - `READY_FOR_FULFILMENT -> PACKING` or `SHIPPED`
+  - `PACKING -> PACKED`
+  - `PACKED -> SHIPPED`
+  - `SHIPPED`, `REJECTED` and `CANCELLED` are terminal.
+- Invalid transitions are rejected with a clear error and no database change.
+- A stage decision is possible only when all of these are true: the actor is
+  an active user, the actor has an active `LEAD` assignment for the stage's
+  exact department and approval scope, the actor has an ACTIVE assignment on
+  that exact stage, the stage is `PENDING` with no existing decision, the
+  order is in the matching pending status and the order version matches the
+  stage version.
+- An unassigned lead, a lead assigned only to another stage, an admin and an
+  employee cannot decide a stage. Admin access is not approval authority.
+- Approving `FIRST_APPROVAL` records the stage decision and moves the order to
+  `PENDING_PACKAGING_APPROVAL`. Approving `PACKAGING_APPROVAL` moves the order
+  to `READY_FOR_FULFILMENT`. Rejecting either stage moves the stage and order
+  to `REJECTED` and stops forward progress.
+- A stage cannot be decided twice. A rejected or cancelled order cannot
+  advance. A Packaging stage cannot be decided while the order is still
+  pending first approval.
+- Stage decisions are stored separately from the overall order status in
+  `approval_decisions`, with actor, action, channel, timestamp, order version
+  and structured rejection reason. The stage stores its status and decision
+  timestamp.
+- Rejection reason categories are configuration values in `app/config.py`
+  (`REJECTION_REASON_OPTIONS` and `REJECTION_REASON_OTHER_CODE`). The temporary
+  demo options are `INCORRECT_INFORMATION`, `MISSING_INFORMATION`,
+  `REQUIRES_CLARIFICATION` and `OTHER`. They are provisional and not confirmed
+  company categories. A rejection without a selected configured category is
+  rejected. `OTHER` requires a non-empty explanation. The category and the
+  optional/additional explanation are stored in separate fields
+  (`reason_category` and `reason_explanation`). No default reason is assumed.
+- Decisions write audit entries `APPROVAL_STAGE_APPROVED` or
+  `APPROVAL_STAGE_REJECTED` and `ORDER_STATUS_CHANGED`. Audit entries include
+  the order, stage, actor, action, channel, timestamp and decision information,
+  and never include approval tokens or secrets.
+- Automatic creation and notification of the next Packaging stage is left for
+  Phase 8. Phase 5 moves the order to `PENDING_PACKAGING_APPROVAL` after first
+  approval. No cancellation action or post-submission amendment workflow is
+  implemented because those policies are not confirmed.
 
 ## Current status
 
@@ -199,8 +254,11 @@ Implemented:
   assignments, customers, products and the example order
 - Order entry: draft creation, editing, item changes, validation,
   server-side totals and submission with the first approval stage
+- Workflow engine: explicit order transitions, single designated stage
+  approver checks, stage approve/reject decisions, structured configurable
+  rejection reasons with audit history
 - Automated pytest tests for authentication, roles, scopes, admin authority,
-  demo seeding and order entry
+  demo seeding, order entry and workflow transitions
 
 Not yet implemented:
 - Portal approval queue and decision route

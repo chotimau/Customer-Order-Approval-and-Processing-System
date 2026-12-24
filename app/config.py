@@ -47,3 +47,14 @@ class Config:
 
     APPROVAL_TOKEN_TTL_HOURS = _int_env("APPROVAL_TOKEN_TTL_HOURS", "48")
     TIMEZONE = os.getenv("TIMEZONE", "Asia/Karachi")
+
+    # Temporary demo rejection categories (design section 3.2 leaves the final
+    # business categories unconfirmed). These are configuration values, not
+    # workflow logic. REJECTION_REASON_OTHER_CODE requires an explanation.
+    REJECTION_REASON_OPTIONS = {
+        "INCORRECT_INFORMATION": "Incorrect information",
+        "MISSING_INFORMATION": "Missing information",
+        "REQUIRES_CLARIFICATION": "Requires clarification",
+        "OTHER": "Other",
+    }
+    REJECTION_REASON_OTHER_CODE = "OTHER"
