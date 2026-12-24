@@ -12,6 +12,25 @@ from ..services.order_service import OrderService
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/orders")
 
+ALLOWED_ORDER_FORM_FIELDS = frozenset(
+    {
+        "csrf_token",
+        "customer_id",
+        "product_id",
+        "quantity",
+        "customer_reference",
+        "requested_delivery_date",
+        "notes",
+        "currency",
+    }
+)
+
+
+def _reject_unexpected_fields() -> None:
+    unexpected = sorted(set(request.form.keys()) - ALLOWED_ORDER_FORM_FIELDS)
+    if unexpected:
+        raise ValueError("Unexpected form field(s): " + ", ".join(unexpected) + ".")
+
 
 def _parse_items_from_form() -> list[dict]:
     product_ids = request.form.getlist("product_id")
@@ -108,10 +127,10 @@ def create_draft():
 
     if request.method == "POST":
         try:
-            customer_id = int(request.form.get("customer_id") or "")
+            _reject_unexpected_fields()
             items = _parse_items_from_form()
             order = OrderService.create_draft_order(
-                customer_id=customer_id,
+                customer_id=request.form.get("customer_id"),
                 created_by_user_id=current_user.id,
                 items=items,
                 customer_reference=request.form.get("customer_reference"),
@@ -186,12 +205,12 @@ def edit_draft(order_id: int):
 
     if request.method == "POST":
         try:
-            customer_id = int(request.form.get("customer_id") or "")
+            _reject_unexpected_fields()
             items = _parse_items_from_form()
             OrderService.update_draft_order(
                 order_id=order.id,
                 actor_user_id=current_user.id,
-                customer_id=customer_id,
+                customer_id=request.form.get("customer_id"),
                 items=items,
                 customer_reference=request.form.get("customer_reference"),
                 requested_delivery_date=request.form.get("requested_delivery_date"),

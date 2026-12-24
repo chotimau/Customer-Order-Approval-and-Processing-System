@@ -140,6 +140,51 @@ existing hash is left unchanged.
 
 Admin changes write audit log entries.
 
+## Order entry
+
+Employees with the `EMPLOYEE` role use `/orders/new` to enter an order that a
+customer sent through existing channels. The customer does not use the
+application directly.
+
+- Select an active customer.
+- Add one or more product rows with quantities. The unit comes from the
+  selected product.
+- Enter an optional customer reference, notes, requested delivery date and
+  currency.
+- Save the draft, then edit it at `/orders/<id>/edit` or submit it from the
+  order detail page.
+
+Server-side rules:
+
+- Only the `EMPLOYEE` role can create, edit or submit orders. A `LEAD` or
+  `ADMIN` account needs an additional `EMPLOYEE` role assignment.
+- An employee can edit and submit only their own drafts. Submitted orders are
+  read-only in this phase.
+- The customer must exist and be active. Every product must exist and be
+  active.
+- An order needs at least one line item.
+- Quantities must be numeric, greater than zero and have at most three decimal
+  places. The maximum is 999999999.999.
+- Customer reference is limited to 100 characters and notes to 2000
+  characters.
+- The requested delivery date must use the `YYYY-MM-DD` format. The business
+  rule for requested dates is not confirmed, so no past-date or lead-time rule
+  is applied.
+- Unexpected form fields and invalid IDs are rejected. Product names, prices
+  and totals from the browser are not accepted.
+- Totals are calculated on the server from the catalogue unit price. If any
+  selected product has no price, the order total stays empty.
+- Submission sets the order to `PENDING_FIRST_APPROVAL`, increments the order
+  version, creates one `FIRST_APPROVAL` stage and assigns the active
+  `FIRST_APPROVAL` lead(s). If no active first-approval lead exists, or the
+  assignments span more than one department, submission fails with a message
+  and the order stays a draft.
+- Order creation, editing and submission write audit entries
+  (`ORDER_DRAFT_CREATED`, `ORDER_DRAFT_UPDATED`, `ORDER_SUBMITTED`).
+
+Order entry does not include approval decisions, email approval tokens,
+outbox processing or fulfilment updates.
+
 ## Current status
 
 Implemented:
@@ -152,9 +197,10 @@ Implemented:
   read-only audit/email logs and safe configuration
 - Repeatable demo seed script for fictional departments, users, role
   assignments, customers, products and the example order
-- Draft order creation and editing with catalogue products and server-side totals
-- Draft submission: creates the first approval stage and approver assignment
-- Automated pytest tests for authentication, roles, scopes and admin authority
+- Order entry: draft creation, editing, item changes, validation,
+  server-side totals and submission with the first approval stage
+- Automated pytest tests for authentication, roles, scopes, admin authority,
+  demo seeding and order entry
 
 Not yet implemented:
 - Portal approval queue and decision route
@@ -162,4 +208,5 @@ Not yet implemented:
 - Transactional outbox worker and email provider adapter
 - Packaging-stage handling after first approval
 - Fulfilment tracking
+- Order cancellation and post-submission amendment workflow (policy TBD)
 - Automated tests for later workflow phases

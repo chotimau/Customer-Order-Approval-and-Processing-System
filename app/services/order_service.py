@@ -17,6 +17,7 @@ from ..models import (
     User,
     UserRoleAssignment,
 )
+from .authorization_service import AuthorizationService
 from .workflow_service import WorkflowService
 
 
@@ -78,6 +79,9 @@ class OrderService:
 
     @staticmethod
     def _clean_date(value) -> str | None:
+        # The business rule for requested dates is not confirmed. Only the
+        # date format is validated here; no past-date or lead-time rule is
+        # imposed until the supervisor confirms it.
         text = (value or "").strip()
         if not text:
             return None
@@ -190,6 +194,8 @@ class OrderService:
         ip_address: str | None = None,
     ) -> Order:
         try:
+            if not AuthorizationService.can_create_order(created_by_user_id):
+                raise ValueError("Only employees can create orders.")
             try:
                 customer_id_int = int(customer_id)
             except (TypeError, ValueError) as exc:
@@ -267,6 +273,10 @@ class OrderService:
             order = db.session.get(Order, order_id)
             if not order:
                 raise ValueError("Order not found.")
+            if not AuthorizationService.can_create_order(actor_user_id):
+                raise ValueError("Only employees can edit orders.")
+            if order.created_by_user_id != actor_user_id:
+                raise ValueError("Only the employee who created this draft can edit it.")
             if order.status != "DRAFT":
                 raise ValueError(f"Only DRAFT orders can be edited (current: {order.status}).")
 
@@ -342,6 +352,10 @@ class OrderService:
             order = db.session.get(Order, order_id)
             if not order:
                 raise ValueError("Order not found.")
+            if not AuthorizationService.can_create_order(actor_user_id):
+                raise ValueError("Only employees can submit orders.")
+            if order.created_by_user_id != actor_user_id:
+                raise ValueError("Only the employee who created this draft can submit it.")
             if order.status != "DRAFT":
                 raise ValueError(f"Only DRAFT orders can be submitted (current: {order.status}).")
             if not order.items:
